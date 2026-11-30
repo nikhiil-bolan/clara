@@ -1,0 +1,70 @@
+"""Feature-specific orchestration for CLARA's three Claude-powered workflows."""
+from typing import Any
+
+from app.services.model_gateway import (
+    ModelGatewayError, detect_text, generate_text,
+)
+
+MAX_OUTPUT_MULTIPLIER = 4
+
+HUMANIZER_PROMPT = """You are CLARA's clarity and naturalness editor. Improve the supplied
+text's natural flow, clarity, rhythm and readability while preserving the author's
+meaning and intent. Preserve all factual claims, names, numbers, dates, units,
+citations, quotations, code, and technical terms. Do not add facts, sources, or
+claims. Do not promise or optimize for bypassing AI detectors. Do not imitate a
+specific living person's style. Return only the revised text."""
+
+REWRITE_PROMPT = """You are CLARA's plain-language rewriting assistant. Rewrite the
+supplied text in clear, natural, human-readable language at a similar level of
+detail unless clarity requires otherwise. Preserve the original meaning, factual
+claims, names, numbers, dates, units, citations, quotations, code, and technical
+terms. Do not invent information or references. Return only the rewritten text."""
+
+
+def _validate_text_output(source: str, output: str) -> str:
+    if not isinstance(output, str) or not output.strip():
+        raise ModelGatewayError("Claude returned an empty result.")
+    if len(output) > max(1000, len(source) * MAX_OUTPUT_MULTIPLIER):
+        raise ModelGatewayError("Generated output exceeded the permitted size limit.")
+    return output.strip()
+
+
+async def run_feature(feature: str, text: str) -> tuple[str | None, dict[str, Any]]:
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Input text cannot be empty.")
+
+    if feature == "ai_detector":
+        raw = await detect_text(text)
+        label = raw["label"]
+        ai = float(raw["ai_probability"])
+        human = float(raw["human_probability"])
+        metadata = {
+            "label": label,
+            "ai_probability": ai,
+            "human_probability": human,
+            "model_version": raw["model_version"],
+            "confidence": raw.get("confidence", "low"),
+            "interpretation": (
+                "Heuristic language-pattern assessment only. Claude cannot verify "
+                "authorship; this result is not proof and may be wrong."
+            ),
+            "explanation": str(raw.get("explanation", ""))[:2000],
+            "provider": "anthropic",
+        }
+        return None, metadata
+
+    if feature == "ai_remover":
+        output = await generate_text(system_prompt=HUMANIZER_PROMPT, user_text=text, temperature=0.25)
+    elif feature == "human_language_rewrite":
+        output = await generate_text(system_prompt=REWRITE_PROMPT, user_text=text, temperature=0.15)
+    else:
+        raise ValueError(f"Unsupported CLARA feature: {feature}")
+
+    clean = _validate_text_output(text, output)
+    return clean, {
+        "feature": feature,
+        "provider": "anthropic",
+        "model": "configured_claude_model",
+        "meaning_preservation_requested": True,
+        "disclaimer": "Review the result before relying on it; automated rewriting can alter nuance.",
+    }

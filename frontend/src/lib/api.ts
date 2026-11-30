@@ -1,0 +1,7 @@
+const API_BASE=(process.env.NEXT_PUBLIC_API_BASE_URL||"http://127.0.0.1:8000").replace(/\/$/,"");
+type Options={method?:string;body?:unknown;token?:string};
+export class ApiError extends Error{constructor(message:string,public status:number){super(message);this.name="ApiError"}}
+export function getAccessToken(){if(typeof window==="undefined")return "";return localStorage.getItem("clara_access_token")||""}
+export function saveTokens(a:string,r:string){localStorage.setItem("clara_access_token",a);localStorage.setItem("clara_refresh_token",r)}
+export function clearTokens(){if(typeof window==="undefined")return;localStorage.removeItem("clara_access_token");localStorage.removeItem("clara_refresh_token")}
+export async function api<T=void>(path:string,o:Options={}):Promise<T>{const h:Record<string,string>={Accept:"application/json"};if(o.body!==undefined)h["Content-Type"]="application/json";if(o.token)h.Authorization=`Bearer ${o.token}`;let res:Response;try{res=await fetch(`${API_BASE}${path}`,{method:o.method||"GET",headers:h,body:o.body===undefined?undefined:JSON.stringify(o.body),cache:"no-store"})}catch{throw new Error(`Cannot reach CLARA API at ${API_BASE}. Check the backend and API URL.`)}if(res.status===204)return undefined as T;const raw=await res.text();let data:any=null;try{data=raw?JSON.parse(raw):null}catch{data=raw}if(!res.ok){const d=data&&typeof data==="object"?data.detail:null;throw new ApiError(typeof d==="string"?d:`Request failed (${res.status}).`,res.status)}return data as T}
