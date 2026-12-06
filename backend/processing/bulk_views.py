@@ -1,0 +1,124 @@
+import io, json, os, zipfile, stat
+from django.core.files.base import ContentFile
+from django.http import HttpResponse
+from django.db import transaction
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
+from .bulk_models import BulkBatch, BulkFile
+from .bulk_serializers import BulkBatchSerializer
+from .bulk_tasks import run_bulk_file, run_bulk_humanize
+
+ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
+MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
+
+def clean_path(value):
+    value = str(value or '').replace('\\','/').strip('/')
+    parts = [p for p in value.split('/') if p not in ('','.','..')]
+    if not parts: raise ValueError('Invalid file path.')
+    return '/'.join(parts)[:1024]
+
+def collect_uploads(request):
+    entries=[]; total=0
+    raw_paths=request.data.get('relative_paths')
+    try: paths=json.loads(raw_paths) if raw_paths else []
+    except Exception: paths=[]
+    uploads=request.FILES.getlist('files')
+    for index, uploaded in enumerate(uploads):
+        path=clean_path(paths[index] if index < len(paths) else uploaded.name)
+        ext=os.path.splitext(path)[1].lower()
+        if ext == '.zip':
+            if uploaded.size > MAX_FILE: raise ValueError(f'{path}: ZIP exceeds 25 MB.')
+            try:
+                with zipfile.ZipFile(uploaded) as archive:
+                    for info in archive.infolist():
+                        if info.is_dir(): continue
+                        if info.flag_bits & 0x1: raise ValueError('Encrypted ZIP entries are not supported.')
+                        mode=(info.external_attr >> 16) & 0xFFFF
+                        if stat.S_ISLNK(mode): raise ValueError('ZIP symbolic links are not permitted.')
+                        inner=clean_path(info.filename)
+                        if os.path.splitext(inner)[1].lower() not in ALLOWED: continue
+                        if info.file_size > MAX_FILE: raise ValueError(f'{inner}: file exceeds 25 MB.')
+                        if total + info.file_size > MAX_TOTAL: raise ValueError('ZIP contents exceed the 200 MB total batch limit.')
+                        if len(entries) >= MAX_FILES: raise ValueError(f'Batch exceeds the {MAX_FILES}-file limit.')
+                        data=archive.read(info)
+                        if len(data) != info.file_size: raise ValueError(f'{inner}: invalid ZIP entry.')
+                        entries.append((inner, data)); total += len(data)
+            except zipfile.BadZipFile: raise ValueError(f'{path}: invalid ZIP archive.')
+        else:
+            if ext not in ALLOWED: raise ValueError(f'{path}: unsupported file type.')
+            if uploaded.size > MAX_FILE: raise ValueError(f'{path}: file exceeds 25 MB.')
+            if total + uploaded.size > MAX_TOTAL: raise ValueError('Batch exceeds the 200 MB total limit.')
+            data=uploaded.read(); entries.append((path,data)); total += len(data)
+    if not entries: raise ValueError('No supported files found. Upload TXT, DOCX, PDF, RTF or MD files, or a ZIP containing them.')
+    if len(entries)>MAX_FILES: raise ValueError(f'Batch exceeds the {MAX_FILES}-file limit.')
+    total=sum(len(data) for _,data in entries)
+    if total>MAX_TOTAL: raise ValueError('Batch exceeds the 200 MB total limit.')
+    return entries
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def create_bulk_batch(request):
+    action=request.data.get('action','detect')
+    if action not in ('detect','humanize','both'): return Response({'detail':'Action must be detect, humanize or both.'},status=400)
+    try: entries=collect_uploads(request)
+    except (ValueError, OSError) as exc: return Response({'detail':str(exc)},status=400)
+    with transaction.atomic():
+        batch=BulkBatch.objects.create(owner=request.user,action=action,total_files=len(entries),status='queued')
+        created=[]
+        for path,data in entries:
+            name=os.path.basename(path)
+            item=BulkFile(batch=batch,original_name=name,relative_path=path,operation='humanize' if action=='humanize' else 'detect')
+            item.file.save(name,ContentFile(data),save=False)
+            item.save(); created.append(item)
+    queued=0
+    for item in created:
+        try: run_bulk_file.delay(str(item.id)); queued+=1
+        except Exception:
+            item.status='failed'; item.error_message='Processing queue unavailable. Start the Celery worker and retry.'; item.save(update_fields=['status','error_message'])
+    if queued == 0:
+        batch.status='failed'; batch.failed_files=len(created); batch.save(update_fields=['status','failed_files'])
+        return Response({'detail':'Processing queue unavailable. No files were queued.'},status=503)
+    return Response(BulkBatchSerializer(batch).data,status=202)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_bulk_batch(request,batch_id):
+    batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
+    if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
+    return Response(BulkBatchSerializer(batch).data)
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def humanize_bulk_files(request,batch_id):
+    batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
+    if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
+    ids=request.data.get('file_ids')
+    if not isinstance(ids,list) or not ids: return Response({'detail':'Select at least one file to humanize.'},status=400)
+    items=list(batch.files.filter(id__in=ids,status='completed',document__isnull=False))
+    if len(items)!=len(set(str(x) for x in ids)): return Response({'detail':'One or more selected files are unavailable or not ready.'},status=400)
+    for item in items:
+        item.status='queued'; item.operation='humanize'; item.error_message=None; item.save(update_fields=['status','operation','error_message'])
+        try: run_bulk_humanize.delay(str(item.id))
+        except Exception:
+            item.status='failed'; item.error_message='Processing queue unavailable.'; item.save(update_fields=['status','error_message'])
+    batch.status='processing'; batch.save(update_fields=['status','updated_at'])
+    return Response(BulkBatchSerializer(batch).data,status=202)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def download_bulk_results(request,batch_id):
+    batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
+    if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
+    output=io.BytesIO(); count=0
+    with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
+        for item in batch.files.filter(status='completed'):
+            safe=clean_path(item.relative_path)
+            base=os.path.splitext(safe)[0]
+            archive.writestr(base+'_humanized.txt' if item.operation=='humanize' else base+'_report.txt', item.result_text if item.result_text else json.dumps(item.result_metadata or {},indent=2))
+            count+=1
+        if not count: return Response({'detail':'No downloadable text results are available yet.'},status=409)
+    response=HttpResponse(output.getvalue(),content_type='application/zip')
+    response['Content-Disposition']=f'attachment; filename="clara-batch-{batch.id}.zip"'
+    return response

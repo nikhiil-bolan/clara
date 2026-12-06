@@ -1,0 +1,58 @@
+from datetime import timedelta
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.exceptions import APIException
+from .models import User, AuthSession
+from .serializers import RegisterSerializer, LoginSerializer, RefreshSerializer, UserSerializer
+from .security import hash_password, verify_password, create_access_token, create_refresh_token, hash_refresh_token
+
+class Conflict(APIException): status_code = 409; default_detail = "An account with this email already exists"
+def issue_tokens(user):
+    refresh = create_refresh_token()
+    AuthSession.objects.create(user=user, refresh_token_hash=hash_refresh_token(refresh), expires_at=timezone.now()+timedelta(days=settings.REFRESH_TOKEN_DAYS))
+    return {"access_token":create_access_token(user.id),"refresh_token":refresh,"token_type":"bearer","expires_in":settings.ACCESS_TOKEN_MINUTES*60,"user":UserSerializer(user).data}
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def register(request):
+    serializer = RegisterSerializer(data=request.data); serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    with transaction.atomic():
+        if User.objects.filter(email=data["email"]).exists(): raise Conflict()
+        user = User.objects.create(email=data["email"], password_hash=hash_password(data["password"]), display_name=data.get("display_name"))
+        result = issue_tokens(user)
+    return Response(result, status=status.HTTP_201_CREATED)
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def login(request):
+    serializer = LoginSerializer(data=request.data); serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    user = User.objects.filter(email=data["email"].strip().lower()).first()
+    if user is None or user.status != "active" or not verify_password(data["password"], user.password_hash): return Response({"detail":"Email or password is incorrect"}, status=401)
+    return Response(issue_tokens(user))
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def me(request): return Response(UserSerializer(request.user).data)
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def refresh(request):
+    serializer = RefreshSerializer(data=request.data); serializer.is_valid(raise_exception=True)
+    now = timezone.now(); token_hash = hash_refresh_token(serializer.validated_data["refresh_token"])
+    with transaction.atomic():
+        session = AuthSession.objects.select_for_update().filter(refresh_token_hash=token_hash).first()
+        if session is None or session.revoked_at is not None or session.expires_at <= now: return Response({"detail":"Refresh token is invalid or expired"}, status=401)
+        user = User.objects.filter(pk=session.user_id, status="active").first()
+        if user is None: return Response({"detail":"Account is unavailable"}, status=401)
+        session.revoked_at = now; session.save(update_fields=["revoked_at"])
+        result = issue_tokens(user)
+    return Response(result)
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def logout(request):
+    serializer = RefreshSerializer(data=request.data); serializer.is_valid(raise_exception=True)
+    AuthSession.objects.filter(refresh_token_hash=hash_refresh_token(serializer.validated_data["refresh_token"]), revoked_at__isnull=True).update(revoked_at=timezone.now())
+    return Response(status=204)

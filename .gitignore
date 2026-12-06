@@ -48,3 +48,40 @@ desktop.ini
 # Credentials and local secrets
 secrets/
 credentials/
+
+# CLARA secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+
+# Local environments and generated files
+.venv/
+venv/
+node_modules/
+.next/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# CLARA temporary source archives
+CLARA-Stage3-Source.zip
+clara-source.zip
+backend.zip
+
+# Old frontend copies
+frontend-next/
+frontend-backup-2026-12-01/
+
+# Old backend backup copies
+backend_backup/
+backend_backup_phase2/
+
+# Build-generated files
+frontend/tsconfig.tsbuildinfo
