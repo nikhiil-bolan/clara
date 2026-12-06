@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, InputHTMLAttributes } from "react";
+import Link from "next/link";
 import { Icon } from "../../components/ui/icon";
 import { api, authApi, clearTokens, ClaraDocument, ClaraUser, getAccessToken, ProcessingJob, saveTokens, uploadFiles, downloadFile } from "../../lib/api";
 
@@ -177,7 +178,7 @@ export default function Home() {
 
   if (!authReady) return <main className="auth-screen"><div className="auth-card"><span className="wordmark">CLARA<span className="wordmark-period">.</span></span><p className="auth-subtitle">Preparing your workspace…</p></div></main>;
   if (!user) return <main className="auth-screen"><section className="auth-card">
-    <a className="wordmark auth-wordmark" href="/">CLARA<span className="wordmark-period">.</span></a>
+    <Link className="wordmark auth-wordmark" href="/">CLARA<span className="wordmark-period">.</span></Link>
     <p className="eyebrow">WORDS, REIMAGINED</p><h1>{authMode === "login" ? "Welcome back." : "Create your account."}</h1>
     <p className="auth-subtitle">{authMode === "login" ? "Sign in to continue to your writing workspace." : "Create a CLARA account to save and manage your work."}</p>
     <form onSubmit={submitAuth} className="auth-form">
@@ -191,13 +192,12 @@ export default function Home() {
     <p className="auth-footnote">Your account is managed by the CLARA API. Registration requires a password of at least 12 characters.</p>
   </section></main>;
 
-  const completed = job?.status === "completed";
   const pending = !!job && ["queued", "running"].includes(job.status);
   const output = job?.output_text || "";
 
   return <main className="app-frame clara-workspace">
     <aside className="sidebar">
-      <a className="wordmark" href="/" aria-label="CLARA home">CLARA<span className="wordmark-period">.</span></a>
+      <Link className="wordmark" href="/" aria-label="CLARA home">CLARA<span className="wordmark-period">.</span></Link>
       <div className="workspace-switch"><span className="workspace-avatar">C</span><span><strong>Personal workspace</strong><small>Private workspace</small></span><Icon name="chevrons-up-down" /></div>
       <div className="nav-group"><p className="nav-label">WORKSPACE</p><button className="nav-item active" type="button"><Icon name="scan-text"/>AI workspace</button><button className="nav-item" type="button" onClick={() => setLibraryOpen(true)}><Icon name="files"/>Documents</button></div>
       <div className="sidebar-note"><span className="sidebar-note-mark">01</span><div><strong>One clear workflow</strong><p>Understand your writing. Improve it when you choose.</p></div></div>
@@ -230,7 +230,7 @@ export default function Home() {
 
             <aside className="analysis-card">
               <div className="card-heading"><div><span className="micro-label">ANALYSIS</span><h3>{lastOperation === "humanize" ? "Rewritten result" : "Detection report"}</h3></div><span className="card-index">02 / OUTPUT</span></div>
-              {!job ? <div className="analysis-empty"><div className="empty-glyph"><Icon name="scan-search"/></div><h4>Your report starts here.</h4><p>Run detection to review writing-pattern indicators and the passages that may need a closer look.</p><div className="empty-rule"/><span>AWAITING SOURCE TEXT</span></div> : pending ? <div className="analysis-state"><div className="analysis-spinner"/><span className="micro-label">{job.status.toUpperCase()}</span><h4>{lastOperation === "humanize" ? "Improving your writing." : "Examining your writing."}</h4><p>CLARA is processing your request. This panel will update when the result is ready.</p></div> : job.status === "completed" ? <div className="analysis-complete"><span className="status-line"><i/> PROCESSING COMPLETE</span><h4>{lastOperation === "humanize" ? "Your revised text" : "Assessment received"}</h4>{lastOperation === "detect" ? <><p className="report-caveat">Detection signals are estimates and should not be treated as proof of who wrote the text.</p>{job.result_metadata && <pre className="metadata-output">{JSON.stringify(job.result_metadata, null, 2)}</pre>}</> : null}<div className="result-output">{output || "The job completed without a text output."}</div>{lastOperation === "detect" && <div className="humanize-next"><div><strong>Want to improve the writing?</strong><p>Review a rewritten version while keeping your original text.</p></div><button className="button button-primary" type="button" disabled={!text.trim() || busy} onClick={() => void runOperation("humanize")}>Humanize text<Icon name="arrow-right"/></button></div>}{lastOperation === "humanize" && <div className="result-buttons"><button className="button button-secondary" type="button" onClick={() => { if (output) setText(output); }}>Use revised text</button><button className="button button-secondary" type="button" onClick={() => void runOperation("detect")}>Run detection again</button></div>}</div> : <div className="analysis-state"><span className="micro-label">PROCESSING FAILED</span><h4>We couldn't complete this request.</h4><p>{job.error_message || "Please try again."}</p><button className="button button-secondary" onClick={() => setJob(null)}>Try again</button></div>}
+              {!job ? <div className="analysis-empty"><div className="empty-glyph"><Icon name="scan-search"/></div><h4>Your report starts here.</h4><p>Run detection to review writing-pattern indicators and the passages that may need a closer look.</p><div className="empty-rule"/><span>AWAITING SOURCE TEXT</span></div> : pending ? <div className="analysis-state"><div className="analysis-spinner"/><span className="micro-label">{job.status.toUpperCase()}</span><h4>{lastOperation === "humanize" ? "Improving your writing." : "Examining your writing."}</h4><p>CLARA is processing your request. This panel will update when the result is ready.</p></div> : job.status === "completed" ? <div className="analysis-complete"><span className="status-line"><i/> PROCESSING COMPLETE</span><h4>{lastOperation === "humanize" ? "Your revised text" : "Assessment received"}</h4>{lastOperation === "detect" ? <><p className="report-caveat">Detection signals are estimates and should not be treated as proof of who wrote the text.</p>{job.result_metadata && <pre className="metadata-output">{JSON.stringify(job.result_metadata, null, 2)}</pre>}</> : null}<div className="result-output">{output || "The job completed without a text output."}</div>{lastOperation === "detect" && <div className="humanize-next"><div><strong>Want to improve the writing?</strong><p>Review a rewritten version while keeping your original text.</p></div><button className="button button-primary" type="button" disabled={!text.trim() || busy} onClick={() => void runOperation("humanize")}>Humanize text<Icon name="arrow-right"/></button></div>}{lastOperation === "humanize" && <div className="result-buttons"><button className="button button-secondary" type="button" onClick={() => { if (output) setText(output); }}>Use revised text</button><button className="button button-secondary" type="button" onClick={() => void runOperation("detect")}>Run detection again</button></div>}</div> : <div className="analysis-state"><span className="micro-label">PROCESSING FAILED</span><h4>We couldn&apos;t complete this request.</h4><p>{job.error_message || "Please try again."}</p><button className="button button-secondary" onClick={() => setJob(null)}>Try again</button></div>}
             </aside>
           </div>
           <div className="workspace-footnote"><span>CLARA DOES NOT CLAIM CERTAINTY ABOUT AUTHorship.</span><span>WORDS, REIMAGINED.</span></div>
