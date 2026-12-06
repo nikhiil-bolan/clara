@@ -76,7 +76,7 @@ export default function Home() {
   }, [bulkBatch]);
 
   useEffect(() => {
-    if (!job || !["queued", "running"].includes(job.status)) return;
+    if (!job || !["queued", "processing"].includes(job.status)) return;
     const timer = window.setTimeout(async () => {
       try { setJob(await api<ProcessingJob>(`/api/v1/processing/jobs/${job.id}`)); }
       catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh processing status."); }
@@ -192,7 +192,7 @@ export default function Home() {
     <p className="auth-footnote">Your account is managed by the CLARA API. Registration requires a password of at least 12 characters.</p>
   </section></main>;
 
-  const pending = !!job && ["queued", "running"].includes(job.status);
+  const pending = !!job && ["queued", "processing"].includes(job.status);
   const output = job?.output_text || "";
 
   return <main className="app-frame clara-workspace">
