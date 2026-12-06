@@ -41,13 +41,19 @@ def extracted_word_count(filename, data):
     return len(re.findall(r'\S+', text))
 
 def clean_path(value):
-    value = str(value or '').replace('\\','/').strip('/')
-    parts = [p for p in value.split('/') if p not in ('','.','..')]
-    if not parts: raise ValueError('Invalid file path.')
-    return '/'.join(parts)[:1024]
+    raw = str(value or '').replace('\\\\', '/')
+    if raw.startswith('/') or re.match(r'^[A-Za-z]:', raw):
+        raise ValueError('Absolute file paths are not permitted.')
+    parts = [p for p in raw.split('/') if p not in ('', '.')]
+    if not parts or any(p == '..' for p in parts):
+        raise ValueError('File paths containing parent-directory traversal are not permitted.')
+    cleaned = '/'.join(parts)
+    if len(cleaned) > 1024:
+        raise ValueError('File path exceeds the permitted length.')
+    return cleaned
 
 def collect_uploads(request):
-    entries=[]; total=0
+    entries=[]; total=0; seen=set()
     raw_paths=request.data.get('relative_paths')
     try: paths=json.loads(raw_paths) if raw_paths else []
     except Exception: paths=[]
@@ -67,6 +73,9 @@ def collect_uploads(request):
                         inner=clean_path(info.filename)
                         if os.path.splitext(inner)[1].lower() not in ALLOWED: continue
                         if info.file_size > MAX_FILE: raise ValueError(f'{inner}: file exceeds 25 MB.')
+                        if info.file_size and (info.compress_size == 0 or info.file_size / info.compress_size > 100): raise ValueError(f'{inner}: suspicious ZIP compression ratio.')
+                        if inner.casefold() in seen: raise ValueError(f'{inner}: duplicate file path in batch.')
+                        seen.add(inner.casefold())
                         if total + info.file_size > MAX_TOTAL: raise ValueError('ZIP contents exceed the 200 MB total batch limit.')
                         if len(entries) >= MAX_FILES: raise ValueError(f'Batch exceeds the {MAX_FILES}-file limit.')
                         data=archive.read(info)
@@ -75,6 +84,8 @@ def collect_uploads(request):
             except zipfile.BadZipFile: raise ValueError(f'{path}: invalid ZIP archive.')
         else:
             if ext not in ALLOWED: raise ValueError(f'{path}: unsupported file type.')
+            if path.casefold() in seen: raise ValueError(f'{path}: duplicate file path in batch.')
+            seen.add(path.casefold())
             if uploaded.size > MAX_FILE: raise ValueError(f'{path}: file exceeds 25 MB.')
             if total + uploaded.size > MAX_TOTAL: raise ValueError('Batch exceeds the 200 MB total limit.')
             data=uploaded.read(); entries.append((path,data)); total += len(data)
@@ -101,7 +112,7 @@ def create_bulk_batch(request):
         created=[]
         for path,data in entries:
             name=os.path.basename(path)
-            item=BulkFile(batch=batch,original_name=name,relative_path=path,operation='humanize' if action=='humanize' else 'detect')
+            item=BulkFile(batch=batch,original_name=name,relative_path=path,operation=action)
             item.file.save(name,ContentFile(data),save=False)
             item.save(); created.append(item)
     queued=0
@@ -148,8 +159,13 @@ def download_bulk_results(request,batch_id):
         for item in batch.files.filter(status='completed'):
             safe=clean_path(item.relative_path)
             base=os.path.splitext(safe)[0]
-            archive.writestr(base+'_humanized.txt' if item.operation=='humanize' else base+'_report.txt', item.result_text if item.result_text else json.dumps(item.result_metadata or {},indent=2))
-            count+=1
+            metadata = item.result_metadata or {}
+            if item.operation in ('detect', 'both'):
+                archive.writestr(base+'_report.txt', json.dumps(metadata.get('detection') or metadata, indent=2))
+                count += 1
+            if item.operation in ('humanize', 'both') and item.result_text:
+                archive.writestr(base+'_humanized.txt', item.result_text)
+                count += 1
         if not count: return Response({'detail':'No downloadable text results are available yet.'},status=409)
     response=HttpResponse(output.getvalue(),content_type='application/zip')
     response['Content-Disposition']=f'attachment; filename="clara-batch-{batch.id}.zip"'
