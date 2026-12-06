@@ -4,7 +4,7 @@ import Link from "next/link";
 type Choice="accepted"|"rejected";
 export default function Home(){
  const [choice,setChoice]=useState<Choice|null>(null),[settings,setSettings]=useState(false),[text,setText]=useState("");
- const words=useMemo(()=>text.trim()?text.trim().split(/\\s+/).length:0,[text]);
+ const words=useMemo(()=>text.trim()?text.trim().split(/\s+/).length:0,[text]);
  useEffect(()=>{const m=document.cookie.match(/(?:^|; )clara_consent=(accepted|rejected)(?:;|$)/);if(m)setChoice(m[1] as Choice)},[]);
  function save(v:Choice){document.cookie=`clara_consent=${v}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol==="https:"?"; Secure":""}`;setChoice(v);setSettings(false)}
  return <main className="public-site">
