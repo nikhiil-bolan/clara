@@ -1,4 +1,4 @@
-import io, json, os, zipfile, stat
+import io, json, os, zipfile, stat, re
 from django.core.files.base import ContentFile
 from django.http import HttpResponse
 from django.db import transaction
@@ -12,6 +12,33 @@ from .bulk_tasks import run_bulk_file, run_bulk_humanize
 
 ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
 MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
+
+
+def extracted_word_count(filename, data):
+    ext = os.path.splitext(filename)[1].lower()
+    stream = io.BytesIO(data)
+    if ext in ('.txt', '.md'):
+        text = data.decode('utf-8-sig')
+    elif ext == '.docx':
+        from docx import Document as DocxDocument
+        doc = DocxDocument(stream)
+        text = '\\n\\n'.join(p.text for p in doc.paragraphs)
+        for table in doc.tables:
+            text += '\\n' + '\\n'.join(' | '.join(cell.text for cell in row.cells) for row in table.rows)
+    elif ext == '.pdf':
+        from pypdf import PdfReader
+        reader = PdfReader(stream)
+        if len(reader.pages) > 100: raise ValueError(f'{filename}: PDF exceeds the 100-page limit.')
+        text = '\\n\\n'.join(page.extract_text() or '' for page in reader.pages)
+        if not text.strip(): raise ValueError(f'{filename}: no selectable text found; scanned PDF OCR is not enabled.')
+    elif ext == '.rtf':
+        from striprtf.striprtf import rtf_to_text
+        text = rtf_to_text(data.decode('utf-8', errors='replace'))
+    else:
+        raise ValueError(f'{filename}: unsupported file type.')
+    if not text.strip(): raise ValueError(f'{filename}: no readable text was found.')
+    if len(text) > 200000: raise ValueError(f'{filename}: extracted text exceeds the 200,000-character limit.')
+    return len(re.findall(r'\\S+', text))
 
 def clean_path(value):
     value = str(value or '').replace('\\','/').strip('/')
@@ -62,7 +89,12 @@ def collect_uploads(request):
 def create_bulk_batch(request):
     action=request.data.get('action','detect')
     if action not in ('detect','humanize','both'): return Response({'detail':'Action must be detect, humanize or both.'},status=400)
-    try: entries=collect_uploads(request)
+    if request.user.plan != 'pro': return Response({'detail':'Bulk processing is available on the Pro plan only.'},status=403)
+    try:
+        entries=collect_uploads(request)
+        total_words=sum(extracted_word_count(path, data) for path, data in entries)
+        if total_words > 5000:
+            return Response({'detail':f'This Pro bulk batch allows up to 5,000 combined extracted words. Your files contain {total_words:,} words. Nothing was queued.'},status=400)
     except (ValueError, OSError) as exc: return Response({'detail':str(exc)},status=400)
     with transaction.atomic():
         batch=BulkBatch.objects.create(owner=request.user,action=action,total_files=len(entries),status='queued')
