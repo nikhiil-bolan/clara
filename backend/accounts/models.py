@@ -11,6 +11,14 @@ class User(models.Model):
     plan = models.CharField(max_length=16, choices=[("free", "Free"), ("pro", "Pro")], default="free")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    @property
+    def is_authenticated(self):
+        return True
+
+    @property
+    def is_anonymous(self):
+        return False
+
     class Meta:
         db_table = "users"
 
