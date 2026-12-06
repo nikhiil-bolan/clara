@@ -1,4 +1,4 @@
-import io, json, os, zipfile, stat
+import io, json, os, zipfile, stat, re
 from django.core.files.base import ContentFile
 from django.http import HttpResponse
 from django.db import transaction
@@ -8,19 +8,52 @@ from rest_framework.response import Response
 from rest_framework import status
 from .bulk_models import BulkBatch, BulkFile
 from .bulk_serializers import BulkBatchSerializer
-from .bulk_tasks import run_bulk_file, run_bulk_humanize
+from .bulk_tasks import run_bulk_file, run_bulk_humanize, refresh_batch
 
 ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
 MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
 
+
+def extracted_word_count(filename, data):
+    ext = os.path.splitext(filename)[1].lower()
+    stream = io.BytesIO(data)
+    if ext in ('.txt', '.md'):
+        text = data.decode('utf-8-sig')
+    elif ext == '.docx':
+        from docx import Document as DocxDocument
+        doc = DocxDocument(stream)
+        text = '\n\n'.join(p.text for p in doc.paragraphs)
+        for table in doc.tables:
+            text += '\n' + '\n'.join(' | '.join(cell.text for cell in row.cells) for row in table.rows)
+    elif ext == '.pdf':
+        from pypdf import PdfReader
+        reader = PdfReader(stream)
+        if len(reader.pages) > 100: raise ValueError(f'{filename}: PDF exceeds the 100-page limit.')
+        text = '\n\n'.join(page.extract_text() or '' for page in reader.pages)
+        if not text.strip(): raise ValueError(f'{filename}: no selectable text found; scanned PDF OCR is not enabled.')
+    elif ext == '.rtf':
+        from striprtf.striprtf import rtf_to_text
+        text = rtf_to_text(data.decode('utf-8', errors='replace'))
+    else:
+        raise ValueError(f'{filename}: unsupported file type.')
+    if not text.strip(): raise ValueError(f'{filename}: no readable text was found.')
+    if len(text) > 200000: raise ValueError(f'{filename}: extracted text exceeds the 200,000-character limit.')
+    return len(re.findall(r'\S+', text))
+
 def clean_path(value):
-    value = str(value or '').replace('\\','/').strip('/')
-    parts = [p for p in value.split('/') if p not in ('','.','..')]
-    if not parts: raise ValueError('Invalid file path.')
-    return '/'.join(parts)[:1024]
+    raw = str(value or '').replace('\\', '/')
+    if raw.startswith('/') or re.match(r'^[A-Za-z]:', raw):
+        raise ValueError('Absolute file paths are not permitted.')
+    parts = [p for p in raw.split('/') if p not in ('', '.')]
+    if not parts or any(p == '..' for p in parts):
+        raise ValueError('File paths containing parent-directory traversal are not permitted.')
+    cleaned = '/'.join(parts)
+    if len(cleaned) > 1024:
+        raise ValueError('File path exceeds the permitted length.')
+    return cleaned
 
 def collect_uploads(request):
-    entries=[]; total=0
+    entries=[]; total=0; seen=set()
     raw_paths=request.data.get('relative_paths')
     try: paths=json.loads(raw_paths) if raw_paths else []
     except Exception: paths=[]
@@ -40,6 +73,9 @@ def collect_uploads(request):
                         inner=clean_path(info.filename)
                         if os.path.splitext(inner)[1].lower() not in ALLOWED: continue
                         if info.file_size > MAX_FILE: raise ValueError(f'{inner}: file exceeds 25 MB.')
+                        if info.file_size and (info.compress_size == 0 or info.file_size / info.compress_size > 100): raise ValueError(f'{inner}: suspicious ZIP compression ratio.')
+                        if inner.casefold() in seen: raise ValueError(f'{inner}: duplicate file path in batch.')
+                        seen.add(inner.casefold())
                         if total + info.file_size > MAX_TOTAL: raise ValueError('ZIP contents exceed the 200 MB total batch limit.')
                         if len(entries) >= MAX_FILES: raise ValueError(f'Batch exceeds the {MAX_FILES}-file limit.')
                         data=archive.read(info)
@@ -48,6 +84,8 @@ def collect_uploads(request):
             except zipfile.BadZipFile: raise ValueError(f'{path}: invalid ZIP archive.')
         else:
             if ext not in ALLOWED: raise ValueError(f'{path}: unsupported file type.')
+            if path.casefold() in seen: raise ValueError(f'{path}: duplicate file path in batch.')
+            seen.add(path.casefold())
             if uploaded.size > MAX_FILE: raise ValueError(f'{path}: file exceeds 25 MB.')
             if total + uploaded.size > MAX_TOTAL: raise ValueError('Batch exceeds the 200 MB total limit.')
             data=uploaded.read(); entries.append((path,data)); total += len(data)
@@ -62,14 +100,19 @@ def collect_uploads(request):
 def create_bulk_batch(request):
     action=request.data.get('action','detect')
     if action not in ('detect','humanize','both'): return Response({'detail':'Action must be detect, humanize or both.'},status=400)
-    try: entries=collect_uploads(request)
+    if request.user.plan != 'pro': return Response({'detail':'Bulk processing is available on the Pro plan only.'},status=403)
+    try:
+        entries=collect_uploads(request)
+        total_words=sum(extracted_word_count(path, data) for path, data in entries)
+        if total_words > 5000:
+            return Response({'detail':f'This Pro bulk batch allows up to 5,000 combined extracted words. Your files contain {total_words:,} words. Nothing was queued.'},status=400)
     except (ValueError, OSError) as exc: return Response({'detail':str(exc)},status=400)
     with transaction.atomic():
         batch=BulkBatch.objects.create(owner=request.user,action=action,total_files=len(entries),status='queued')
         created=[]
         for path,data in entries:
             name=os.path.basename(path)
-            item=BulkFile(batch=batch,original_name=name,relative_path=path,operation='humanize' if action=='humanize' else 'detect')
+            item=BulkFile(batch=batch,original_name=name,relative_path=path,operation=action)
             item.file.save(name,ContentFile(data),save=False)
             item.save(); created.append(item)
     queued=0
@@ -80,6 +123,8 @@ def create_bulk_batch(request):
     if queued == 0:
         batch.status='failed'; batch.failed_files=len(created); batch.save(update_fields=['status','failed_files'])
         return Response({'detail':'Processing queue unavailable. No files were queued.'},status=503)
+    refresh_batch(batch.id)
+    batch.refresh_from_db()
     return Response(BulkBatchSerializer(batch).data,status=202)
 
 @api_view(['GET'])
@@ -103,7 +148,8 @@ def humanize_bulk_files(request,batch_id):
         try: run_bulk_humanize.delay(str(item.id))
         except Exception:
             item.status='failed'; item.error_message='Processing queue unavailable.'; item.save(update_fields=['status','error_message'])
-    batch.status='processing'; batch.save(update_fields=['status','updated_at'])
+    refresh_batch(batch.id)
+    batch.refresh_from_db()
     return Response(BulkBatchSerializer(batch).data,status=202)
 
 @api_view(['GET'])
@@ -116,8 +162,13 @@ def download_bulk_results(request,batch_id):
         for item in batch.files.filter(status='completed'):
             safe=clean_path(item.relative_path)
             base=os.path.splitext(safe)[0]
-            archive.writestr(base+'_humanized.txt' if item.operation=='humanize' else base+'_report.txt', item.result_text if item.result_text else json.dumps(item.result_metadata or {},indent=2))
-            count+=1
+            metadata = item.result_metadata or {}
+            if metadata.get('detection') is not None or item.operation in ('detect', 'both'):
+                archive.writestr(base+'_report.txt', json.dumps(metadata.get('detection') or metadata, indent=2))
+                count += 1
+            if item.result_text and (metadata.get('humanization') is not None or item.operation in ('humanize', 'both')):
+                archive.writestr(base+'_humanized.txt', item.result_text)
+                count += 1
         if not count: return Response({'detail':'No downloadable text results are available yet.'},status=409)
     response=HttpResponse(output.getvalue(),content_type='application/zip')
     response['Content-Disposition']=f'attachment; filename="clara-batch-{batch.id}.zip"'

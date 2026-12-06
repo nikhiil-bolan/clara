@@ -7,8 +7,18 @@ class User(models.Model):
     password_hash = models.CharField(max_length=255)
     display_name = models.CharField(max_length=120, null=True, blank=True)
     status = models.CharField(max_length=24, default="active")
+    # Set to "pro" only after a trusted billing/admin entitlement is granted.
+    plan = models.CharField(max_length=16, choices=[("free", "Free"), ("pro", "Pro")], default="free")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    @property
+    def is_authenticated(self):
+        return True
+
+    @property
+    def is_anonymous(self):
+        return False
+
     class Meta:
         db_table = "users"
 

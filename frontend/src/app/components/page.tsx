@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "../../components/ui/button";
 import { TextField } from "../../components/ui/text-field";
 import { TextArea } from "../../components/ui/text-area";
@@ -19,7 +20,7 @@ export default function ComponentsPage() {
   return (
     <main className="cl-showcase">
       <header className="cl-showcase__top">
-        <a href="/" className="cl-showcase__brand">CLARA<span>.</span></a>
+        <Link href="/" className="cl-showcase__brand">CLARA<span>.</span></Link>
         <div className="cl-showcase__crumb"><span>Foundation</span><Icon name="chevron-right"/><strong>Components</strong></div>
         <Badge tone="outline">INTERNAL UI LIBRARY</Badge>
       </header>

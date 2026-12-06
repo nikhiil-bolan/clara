@@ -1,7 +1,7 @@
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
 type RequestOptions = { method?: string; body?: unknown; auth?: boolean; retry?: boolean };
-export type ClaraUser = { id: string; email: string; display_name: string | null; status: string; created_at: string };
+export type ClaraUser = { id: string; email: string; display_name: string | null; status: string; plan: "free" | "pro"; created_at: string };
 export type TokenResponse = { access_token: string; refresh_token: string; token_type: string; expires_in: number; user: ClaraUser };
 export type ClaraDocument = { id: string; title: string; current_text: string | null; character_count: number; created_at: string; updated_at: string };
 export type DocumentList = { items: ClaraDocument[]; total: number; limit: number; offset: number };
@@ -94,10 +94,10 @@ export async function uploadFiles<T>(path: string, form: FormData): Promise<T> {
     if (getAccessToken()) headers.Authorization = `Bearer ${getAccessToken()}`;
     const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: form, cache: "no-store" });
     const raw = await response.text();
-    let data: any = null;
+    let data: unknown = null;
     try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
     if (!response.ok) {
-      const detail = data && typeof data === "object" && "detail" in data ? data.detail : null;
+      const detail = data && typeof data === "object" && "detail" in data ? (data as { detail?: unknown }).detail : null;
       throw new ApiError(typeof detail === "string" ? detail : `Upload failed (${response.status}).`, response.status);
     }
     return data as T;

@@ -1,284 +1,181 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, FormEvent, InputHTMLAttributes } from "react";
-import { Icon } from "../components/ui/icon";
-import { api, authApi, clearTokens, ClaraDocument, ClaraUser, getAccessToken, ProcessingJob, saveTokens, uploadFiles, downloadFile } from "../lib/api";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 
-type AuthMode = "login" | "register";
-type WorkspaceMode = "single" | "bulk";
-type FileItem = { file: File; path: string };
-type BulkFileResult = { id: string; document_id?: string | null; original_name: string; relative_path: string; status: string; operation: string; extracted_characters: number; result_text: string | null; result_metadata: Record<string, unknown> | null; error_message: string | null };
-type BulkBatchResult = { id: string; action: string; status: string; total_files: number; completed_files: number; failed_files: number; progress_percent: number; files: BulkFileResult[] };
-const MAX_FILES = 100;
-const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const ACCEPTED = new Set(["txt", "docx", "pdf", "rtf", "md", "zip"]);
+type Choice = "accepted" | "rejected";
+type GuestFeature = "ai_detector" | "ai_remover" | "human_language_rewrite";
+type GuestResult = {
+  output_text: string | null;
+  result_metadata: Record<string, unknown>;
+  notice: string;
+};
+
+const featureNames: Record<GuestFeature, string> = {
+  ai_detector: "AI Detector",
+  ai_remover: "AI Humanizer",
+  human_language_rewrite: "Human Language Rewrite",
+};
+
+function readableLabel(value: string) {
+  return value.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function readableValue(value: unknown): string {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  if (typeof value === "string") return value.length > 110 ? value.slice(0, 107) + "…" : value;
+  if (value === null || value === undefined) return "—";
+  return JSON.stringify(value) ?? String(value);
+}
 
 export default function Home() {
-  const [user, setUser] = useState<ClaraUser | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [authMode, setAuthMode] = useState<AuthMode>("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-
-  const [mode, setMode] = useState<WorkspaceMode>("single");
-  const [documentName, setDocumentName] = useState("Untitled document");
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [settings, setSettings] = useState(false);
   const [text, setText] = useState("");
-  const [documents, setDocuments] = useState<ClaraDocument[]>([]);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [feature, setFeature] = useState<GuestFeature>("ai_detector");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [job, setJob] = useState<ProcessingJob | null>(null);
-  const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null);
-  const [lastOperation, setLastOperation] = useState<"detect" | "humanize" | null>(null);
-  const [files, setFiles] = useState<FileItem[]>([]);
-  const [bulkAction, setBulkAction] = useState<"detect" | "humanize" | "both">("detect");
-  const [bulkBatch, setBulkBatch] = useState<BulkBatchResult | null>(null);
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const folderInputRef = useRef<HTMLInputElement>(null);
+  const [result, setResult] = useState<GuestResult | null>(null);
+  const [error, setError] = useState("");
+  const words = useMemo(() => text.trim() ? text.trim().split(/\s+/).length : 0, [text]);
+  const metadata = useMemo(() => Object.entries(result?.result_metadata ?? {}).filter(([, value]) => value !== null && value !== undefined).slice(0, 4), [result]);
 
   useEffect(() => {
-    let alive = true;
-    async function restore() {
-      if (!getAccessToken()) { if (alive) setAuthReady(true); return; }
-      try { const me = await authApi.me(); if (alive) setUser(me); }
-      catch { clearTokens(); }
-      finally { if (alive) setAuthReady(true); }
+    const match = document.cookie.match(/(?:^|; )clara_consent=(accepted|rejected)(?:;|$)/);
+    if (match) setChoice(match[1] as Choice);
+  }, []);
+
+  async function runGuest() {
+    setError("");
+    setResult(null);
+    setBusy(true);
+    try {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000"}/api/v1/processing/jobs/guest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feature, input_text: text }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "The operation could not be completed.");
+      setResult(data);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to reach CLARA. Please try again.");
+    } finally {
+      setBusy(false);
     }
-    void restore();
-    return () => { alive = false; };
-  }, []);
-
-  const loadDocuments = useCallback(async () => {
-    setLoadingDocs(true);
-    try { const result = await api<{ items: ClaraDocument[]; total: number }>("/api/v1/documents?limit=100&offset=0"); setDocuments(result.items); }
-    catch (error) { setNotice(error instanceof Error ? error.message : "Could not load documents."); }
-    finally { setLoadingDocs(false); }
-  }, []);
-
-  useEffect(() => { if (user) void loadDocuments(); }, [user, loadDocuments]);
-  useEffect(() => {
-    if (!bulkBatch || !["queued", "processing"].includes(bulkBatch.status)) return;
-    const timer = window.setTimeout(async () => {
-      try { setBulkBatch(await api<BulkBatchResult>(`/api/v1/bulk/jobs/${bulkBatch.id}`)); }
-      catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh bulk progress."); }
-    }, 1800);
-    return () => window.clearTimeout(timer);
-  }, [bulkBatch]);
-
-  useEffect(() => {
-    if (!job || !["queued", "running"].includes(job.status)) return;
-    const timer = window.setTimeout(async () => {
-      try { setJob(await api<ProcessingJob>(`/api/v1/processing/jobs/${job.id}`)); }
-      catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh processing status."); }
-    }, 1800);
-    return () => window.clearTimeout(timer);
-  }, [job]);
-
-  async function startBulkProcessing() {
-    if (!files.length || bulkErrors || bulkBusy) return;
-    setBulkBusy(true); setNotice(""); setBulkBatch(null); setSelectedBulkIds([]);
-    try {
-      const form = new FormData();
-      form.append("action", bulkAction);
-      form.append("relative_paths", JSON.stringify(files.map((item) => item.path)));
-      files.forEach((item) => form.append("files", item.file, item.file.name));
-      const result = await uploadFiles<BulkBatchResult>("/api/v1/bulk/jobs", form);
-      setBulkBatch(result); setFiles([]);
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not upload this batch."); }
-    finally { setBulkBusy(false); }
   }
 
-  async function humanizeSelectedBulk() {
-    if (!bulkBatch || !selectedBulkIds.length || bulkBusy) return;
-    setBulkBusy(true); setNotice("");
-    try {
-      const result = await api<BulkBatchResult>(`/api/v1/bulk/jobs/${bulkBatch.id}/humanize`, { method: "POST", body: { file_ids: selectedBulkIds } });
-      setBulkBatch(result); setSelectedBulkIds([]);
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not start humanization."); }
-    finally { setBulkBusy(false); }
+  function save(value: Choice) {
+    document.cookie = `clara_consent=${value}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
+    setChoice(value);
+    setSettings(false);
   }
 
-  async function submitAuth(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setAuthError(""); setAuthBusy(true);
-    try {
-      const result = authMode === "login" ? await authApi.login(email.trim(), password) : await authApi.register(email.trim(), password, displayName.trim());
-      saveTokens(result); setUser(result.user); setPassword("");
-    } catch (error) { setAuthError(error instanceof Error ? error.message : "Authentication failed."); }
-    finally { setAuthBusy(false); }
-  }
-
-  async function signOut() {
-    try { await authApi.logout(); } catch { /* Clear local session even if the API is unreachable. */ }
-    clearTokens(); setUser(null); setDocuments([]); setJob(null); setText(""); setNotice("");
-  }
-
-  async function runOperation(operation: "detect" | "humanize") {
-    if (!text.trim()) return;
-    setBusy(true); setNotice(""); setJob(null); setLastOperation(operation);
-    try {
-      let documentId = activeDocumentId;
-      if (documentId) {
-        await api(`/api/v1/documents/${documentId}`, { method: "PATCH", body: { title: documentName.trim() || "Untitled document", content: text } });
-      } else {
-        const created = await api<ClaraDocument>("/api/v1/documents", { method: "POST", body: { title: documentName.trim() || "Untitled document", content: text } });
-        documentId = created.id; setActiveDocumentId(created.id);
-      }
-      const createdJob = await api<ProcessingJob>("/api/v1/processing/jobs", { method: "POST", body: { feature: operation === "detect" ? "ai_detector" : "ai_remover", document_id: documentId, input_text: text } });
-      setJob(createdJob); void loadDocuments();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not start processing."); }
-    finally { setBusy(false); }
-  }
-
-  async function openDocument(document: ClaraDocument) {
-    try {
-      const full = await api<ClaraDocument>(`/api/v1/documents/${document.id}`);
-      setActiveDocumentId(full.id); setDocumentName(full.title); setText(full.current_text || ""); setJob(null); setLastOperation(null); setNotice(""); setLibraryOpen(false); setMode("single");
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not open document."); }
-  }
-
-  async function deleteDocument(id: string) {
-    if (!window.confirm("Delete this document and its saved versions? This cannot be undone.")) return;
-    try { await api(`/api/v1/documents/${id}`, { method: "DELETE" }); setDocuments((items) => items.filter((item) => item.id !== id)); if (activeDocumentId === id) { setActiveDocumentId(null); setText(""); setDocumentName("Untitled document"); } }
-    catch (error) { setNotice(error instanceof Error ? error.message : "Could not delete document."); }
-  }
-
-  function addFiles(event: ChangeEvent<HTMLInputElement>) {
-    const selected = Array.from(event.target.files || []);
-    const mapped = selected.map((file) => ({ file, path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name }));
-    setFiles((current) => {
-      const combined = [...current, ...mapped];
-      const unique = new Map<string, FileItem>();
-      combined.forEach((item) => unique.set(`${item.path}:${item.file.size}:${item.file.lastModified}`, item));
-      return Array.from(unique.values());
-    });
-    event.target.value = "";
-  }
-
-  const fileStats = useMemo(() => ({
-    count: files.length,
-    bytes: files.reduce((sum, item) => sum + item.file.size, 0),
-    unsupported: files.filter(({ file }) => !ACCEPTED.has(file.name.split(".").pop()?.toLowerCase() || "")),
-    oversized: files.filter(({ file }) => file.size > MAX_FILE_BYTES),
-  }), [files]);
-  const bulkErrors = fileStats.count > MAX_FILES || fileStats.bytes > MAX_TOTAL_BYTES || fileStats.unsupported.length > 0 || fileStats.oversized.length > 0;
-
-  if (!authReady) return <main className="auth-screen"><div className="auth-card"><span className="wordmark">CLARA<span className="wordmark-period">.</span></span><p className="auth-subtitle">Preparing your workspace…</p></div></main>;
-  if (!user) return <main className="auth-screen"><section className="auth-card">
-    <a className="wordmark auth-wordmark" href="/">CLARA<span className="wordmark-period">.</span></a>
-    <p className="eyebrow">WORDS, REIMAGINED</p><h1>{authMode === "login" ? "Welcome back." : "Create your account."}</h1>
-    <p className="auth-subtitle">{authMode === "login" ? "Sign in to continue to your writing workspace." : "Create a CLARA account to save and manage your work."}</p>
-    <form onSubmit={submitAuth} className="auth-form">
-      {authMode === "register" && <label className="auth-field"><span>YOUR NAME</span><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" maxLength={120} required placeholder="Your name" /></label>}
-      <label className="auth-field"><span>EMAIL ADDRESS</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required placeholder="you@example.com" /></label>
-      <label className="auth-field"><span>PASSWORD</span><div className="password-wrap"><input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={authMode === "login" ? "current-password" : "new-password"} minLength={authMode === "register" ? 12 : 1} maxLength={128} required placeholder={authMode === "register" ? "At least 12 characters" : "Your password"} /><button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button></div></label>
-      {authError && <p className="form-error" role="alert">{authError}</p>}
-      <button className="button button-primary auth-submit" type="submit" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}<Icon name="arrow-right" /></button>
-    </form>
-    <p className="auth-switch">{authMode === "login" ? "New to CLARA?" : "Already have an account?"} <button type="button" onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setAuthError(""); }}> {authMode === "login" ? "Create an account" : "Sign in"}</button></p>
-    <p className="auth-footnote">Your account is managed by the CLARA API. Registration requires a password of at least 12 characters.</p>
-  </section></main>;
-
-  const completed = job?.status === "completed";
-  const pending = !!job && ["queued", "running"].includes(job.status);
-  const output = job?.output_text || "";
-
-  return <main className="app-frame clara-workspace">
-    <aside className="sidebar">
-      <a className="wordmark" href="/" aria-label="CLARA home">CLARA<span className="wordmark-period">.</span></a>
-      <div className="workspace-switch"><span className="workspace-avatar">C</span><span><strong>Personal workspace</strong><small>Private workspace</small></span><Icon name="chevrons-up-down" /></div>
-      <div className="nav-group"><p className="nav-label">WORKSPACE</p><button className="nav-item active" type="button"><Icon name="scan-text"/>AI workspace</button><button className="nav-item" type="button" onClick={() => setLibraryOpen(true)}><Icon name="files"/>Documents</button></div>
-      <div className="sidebar-note"><span className="sidebar-note-mark">01</span><div><strong>One clear workflow</strong><p>Understand your writing. Improve it when you choose.</p></div></div>
-      <div className="sidebar-bottom"><div className="user-row"><span className="user-avatar">{(user.display_name || user.email).slice(0,1).toUpperCase()}</span><span><strong>{user.display_name || "Your account"}</strong><small>{user.email}</small></span><button className="text-button signout" onClick={signOut}>Sign out</button></div></div>
-    </aside>
-
-    <section className="main-column">
-      <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><Icon name="chevron-right"/><strong>{mode === "single" ? "AI workspace" : "Bulk processing"}</strong></div><div className="topbar-actions"><span className="connection-state"><i/>Connected</span><button className="avatar-button" aria-label="Account">{(user.display_name || user.email).slice(0,1).toUpperCase()}</button></div></header>
-      <div className="page-content unified-content">
-        <div className="workspace-heading"><div><p className="eyebrow">CLARA / WRITING INTELLIGENCE</p><h1>Clarity before <span>rewriting.</span></h1><p className="intro-copy">Understand the signals in your writing. Decide what happens next.</p></div><button className="button button-secondary" type="button" onClick={() => setLibraryOpen(true)}><Icon name="folder-open"/> Documents</button></div>
-
-        <div className="mode-switch" role="tablist" aria-label="Workspace mode">
-          <button type="button" role="tab" aria-selected={mode === "single"} className={mode === "single" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("single")}><Icon name="file-text"/><span><strong>Single document</strong><small>Work with one piece of writing</small></span></button>
-          <button type="button" role="tab" aria-selected={mode === "bulk"} className={mode === "bulk" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("bulk")}><Icon name="folders"/><span><strong>Bulk processing</strong><small>Review a collection of files</small></span><span className="mode-new">BULK</span></button>
+  return (
+    <main className="clara-marketing">
+      <div className="announcement-bar"><span className="announcement-dot" /> A more thoughtful way to work with words <span className="announcement-separator">·</span> Meet CLARA</div>
+      <header className="marketing-nav">
+        <Link className="marketing-brand" href="/" aria-label="CLARA home">clara<span>.</span></Link>
+        <nav aria-label="Main navigation">
+          <a href="#tools">Tools <span>⌄</span></a>
+          <a href="#how-it-works">How it works</a>
+          <a href="#plans">Pricing</a>
+          <a href="#faq">FAQs</a>
+        </nav>
+        <div className="marketing-nav-actions">
+          <Link href="/workspace" className="nav-login">Log in</Link>
+          <Link href="/workspace" className="nav-primary">Get started free <span>↗</span></Link>
         </div>
+      </header>
 
-        {mode === "single" ? <section className="single-workspace">
-          <div className="workbench-topline"><div><span className="step-marker">01</span><div><h2>AI detection</h2><p>Start with an assessment. Humanize only if you decide to.</p></div></div><span className="privacy-label"><Icon name="lock"/> PRIVATE WORKSPACE</span></div>
-          <div className="single-grid">
-            <section className="source-card">
-              <div className="card-heading"><div><span className="micro-label">SOURCE</span><h3>Your writing</h3></div><span className="card-index">01 / INPUT</span></div>
-              <label className="document-name-label" htmlFor="doc-name">DOCUMENT NAME</label><input id="doc-name" className="document-input" value={documentName} onChange={(e) => setDocumentName(e.target.value)} maxLength={240}/>
-              <div className="source-divider"/>
-              <div className="editor-label-row"><label className="micro-label" htmlFor="source-text">PASTE OR WRITE TEXT</label><button className="text-button" type="button" onClick={() => { setText(""); setJob(null); setLastOperation(null); setActiveDocumentId(null); }} disabled={!text}>Clear</button></div>
-              <textarea id="source-text" className="source-editor" value={text} onChange={(e) => { setText(e.target.value); setJob(null); setLastOperation(null); setNotice(""); }} maxLength={200000} placeholder="Paste your writing here. For the most useful assessment, include a complete passage rather than a single sentence." />
-              <div className="editor-meta"><span>{text.length.toLocaleString()} characters</span><span>{text.trim() ? text.trim().split(/\s+/).length.toLocaleString() + " words" : "0 words"}</span></div>
-              <div className="source-actions"><div className="source-action-buttons"><button className="button button-primary detect-button" type="button" disabled={!text.trim() || busy || pending} onClick={() => void runOperation("detect")}>{busy && lastOperation === "detect" ? "Starting analysis…" : pending ? "Processing…" : "Detect AI patterns"}<Icon name="arrow-right"/></button><button className="button button-secondary" type="button" disabled={!text.trim() || busy || pending} onClick={() => void runOperation("humanize")}>Humanize directly</button></div><span className="action-hint">Detection is an estimate, not proof of authorship.</span></div>
-              {notice && <p className="inline-notice" role="alert">{notice}</p>}
-            </section>
-
-            <aside className="analysis-card">
-              <div className="card-heading"><div><span className="micro-label">ANALYSIS</span><h3>{lastOperation === "humanize" ? "Rewritten result" : "Detection report"}</h3></div><span className="card-index">02 / OUTPUT</span></div>
-              {!job ? <div className="analysis-empty"><div className="empty-glyph"><Icon name="scan-search"/></div><h4>Your report starts here.</h4><p>Run detection to review writing-pattern indicators and the passages that may need a closer look.</p><div className="empty-rule"/><span>AWAITING SOURCE TEXT</span></div> : pending ? <div className="analysis-state"><div className="analysis-spinner"/><span className="micro-label">{job.status.toUpperCase()}</span><h4>{lastOperation === "humanize" ? "Improving your writing." : "Examining your writing."}</h4><p>CLARA is processing your request. This panel will update when the result is ready.</p></div> : job.status === "completed" ? <div className="analysis-complete"><span className="status-line"><i/> PROCESSING COMPLETE</span><h4>{lastOperation === "humanize" ? "Your revised text" : "Assessment received"}</h4>{lastOperation === "detect" ? <><p className="report-caveat">Detection signals are estimates and should not be treated as proof of who wrote the text.</p>{job.result_metadata && <pre className="metadata-output">{JSON.stringify(job.result_metadata, null, 2)}</pre>}</> : null}<div className="result-output">{output || "The job completed without a text output."}</div>{lastOperation === "detect" && <div className="humanize-next"><div><strong>Want to improve the writing?</strong><p>Review a rewritten version while keeping your original text.</p></div><button className="button button-primary" type="button" disabled={!text.trim() || busy} onClick={() => void runOperation("humanize")}>Humanize text<Icon name="arrow-right"/></button></div>}{lastOperation === "humanize" && <div className="result-buttons"><button className="button button-secondary" type="button" onClick={() => { if (output) setText(output); }}>Use revised text</button><button className="button button-secondary" type="button" onClick={() => void runOperation("detect")}>Run detection again</button></div>}</div> : <div className="analysis-state"><span className="micro-label">PROCESSING FAILED</span><h4>We couldn't complete this request.</h4><p>{job.error_message || "Please try again."}</p><button className="button button-secondary" onClick={() => setJob(null)}>Try again</button></div>}
-            </aside>
+      <section className="marketing-hero">
+        <div className="hero-copy">
+          <div className="eyebrow-pill"><span /> WRITING, REFINED BY INTELLIGENCE</div>
+          <h1>Your words.<br /><span>Just more</span> <em>you.</em></h1>
+          <p className="hero-description">Understand your writing, make AI-assisted text sound natural, and bring clarity to every sentence—with tools designed to keep your meaning intact.</p>
+          <div className="hero-actions">
+            <Link href="/workspace" className="hero-primary">Start writing for free <span>→</span></Link>
+            <a href="#how-it-works" className="hero-secondary"><span className="play-icon">▶</span> See how CLARA works</a>
           </div>
-          <div className="workspace-footnote"><span>CLARA DOES NOT CLAIM CERTAINTY ABOUT AUTHorship.</span><span>WORDS, REIMAGINED.</span></div>
-        </section> : <section className="bulk-workspace">
-          <div className="workbench-topline"><div><span className="step-marker">02</span><div><h2>Bulk processing</h2><p>Prepare a group of documents for review and processing.</p></div></div><span className="privacy-label"><Icon name="shield-check"/> FILES STAY UNDER YOUR CONTROL</span></div>
-          <div className="bulk-layout">
-            <section className="bulk-main-card">
-              <div className="card-heading"><div><span className="micro-label">COLLECTION</span><h3>Add documents or a folder</h3></div><span className="card-index">01 / UPLOAD</span></div>
-              <div className="upload-zone" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const dropped = Array.from(e.dataTransfer.files).map((file) => ({ file, path: file.name })); setFiles((current) => [...current, ...dropped]); }}>
-                <div className="upload-icon"><Icon name="folder-up"/></div><h4>Bring your documents together.</h4><p>Choose individual files, select a folder, or add a ZIP archive.</p>
-                <div className="upload-actions"><button className="button button-primary" type="button" onClick={() => fileInputRef.current?.click()}><Icon name="file-plus"/> Choose files</button><button className="button button-secondary" type="button" onClick={() => folderInputRef.current?.click()}><Icon name="folder"/> Choose folder</button></div>
-                <input ref={fileInputRef} type="file" multiple accept=".txt,.docx,.pdf,.rtf,.md,.zip" hidden onChange={addFiles}/>
-                <input ref={folderInputRef} type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as InputHTMLAttributes<HTMLInputElement>)} onChange={addFiles}/>
-                <span className="upload-spec">TXT · DOCX · PDF · RTF · MD · ZIP</span>
-              </div>
-              <div className="bulk-limits"><span><Icon name="file-check"/> Up to {MAX_FILES} files</span><span><Icon name="hard-drive"/> 25 MB per file</span><span><Icon name="database"/> 200 MB per batch</span></div>
-              {files.length > 0 && <div className="selected-files"><div className="selected-files-heading"><div><strong>{fileStats.count} selected {fileStats.count === 1 ? "file" : "files"}</strong><small>{(fileStats.bytes / (1024 * 1024)).toFixed(1)} MB total</small></div><button className="text-button" type="button" onClick={() => setFiles([])}>Remove all</button></div><div className="file-list">{files.map(({ file, path }, index) => <div className="file-row" key={`${path}:${file.lastModified}:${index}`}><Icon name="file-text"/><span><strong>{path}</strong><small>{(file.size / 1024).toFixed(0)} KB</small></span><button className="icon-button" type="button" aria-label={`Remove ${path}`} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><Icon name="x"/></button></div>)}</div></div>}
-              {bulkErrors && <div className="bulk-warning" role="alert">{fileStats.count > MAX_FILES ? `The batch exceeds the ${MAX_FILES}-file limit. ` : ""}{fileStats.bytes > MAX_TOTAL_BYTES ? "The batch exceeds 200 MB. " : ""}{fileStats.unsupported.length ? `${fileStats.unsupported.length} unsupported file(s). ` : ""}{fileStats.oversized.length ? `${fileStats.oversized.length} file(s) exceed 25 MB. ` : ""}Remove or replace the affected files to continue.</div>}
-            </section>
-            <aside className="bulk-options-card"><div className="card-heading"><div><span className="micro-label">PROCESSING</span><h3>Choose an operation</h3></div><span className="card-index">02 / ACTION</span></div>
-              <div className="operation-options">
-                <button type="button" className={`operation-option ${bulkAction === "detect" ? "selected" : ""}`} onClick={() => setBulkAction("detect")}><span className="operation-radio"/><span><strong>Detect AI patterns</strong><small>Create a report for every document.</small></span><Icon name="scan-search"/></button>
-                <button type="button" className={`operation-option ${bulkAction === "humanize" ? "selected" : ""}`} onClick={() => setBulkAction("humanize")}><span className="operation-radio"/><span><strong>Humanize documents</strong><small>Rewrite selected content directly.</small></span><Icon name="wand-sparkles"/></button>
-                <button type="button" className={`operation-option ${bulkAction === "both" ? "selected" : ""}`} onClick={() => setBulkAction("both")}><span className="operation-radio"/><span><strong>Detect, then choose</strong><small>Review reports before selecting files to humanize.</small></span><Icon name="workflow"/></button>
-              </div>
-              <div className="bulk-privacy"><Icon name="info"/><p>Files are uploaded to your authenticated CLARA workspace. Each file receives its own status and result. Scanned PDFs without selectable text will be reported as unsupported until OCR is added.</p></div>
-              <button className="button button-primary bulk-start" type="button" disabled={!files.length || bulkErrors || bulkBusy} onClick={() => void startBulkProcessing()}>{bulkBusy ? "Uploading and queueing…" : "Upload and start processing"}<Icon name="arrow-right"/></button>
-              <p className="bulk-smallprint">Maximum 100 files, 25 MB each and 200 MB total per batch.</p>
-              {notice && <p className="inline-notice" role="alert">{notice}</p>}
-            </aside>
+          <div className="hero-proof">
+            <div className="proof-avatars"><span>C</span><span>W</span><span>✳</span></div>
+            <p><strong>One focused workspace.</strong><br />Detection, rewriting and better language.</p>
           </div>
-          {bulkBatch && <section className="bulk-results-card">
-            <div className="card-heading"><div><span className="micro-label">BATCH {bulkBatch.id.slice(0,8).toUpperCase()}</span><h3>Processing results</h3></div><strong>{bulkBatch.progress_percent}%</strong></div>
-            <div className="bulk-progress-track"><span style={{ width: `${bulkBatch.progress_percent}%` }}/></div>
-            <p className="bulk-progress-copy">{bulkBatch.completed_files} completed · {bulkBatch.failed_files} failed · {bulkBatch.total_files} total · {bulkBatch.status.replaceAll("_", " ")}</p>
-            <div className="bulk-result-list">{bulkBatch.files.map((item) => <div className="bulk-result-row" key={item.id}>
-              <label className="bulk-result-select"><input type="checkbox" checked={selectedBulkIds.includes(item.id)} disabled={item.status !== "completed" || !item.document_id} onChange={(event) => setSelectedBulkIds((current) => event.target.checked ? [...current,item.id] : current.filter((id) => id !== item.id))}/><span><strong>{item.relative_path}</strong><small>{item.extracted_characters ? `${item.extracted_characters.toLocaleString()} characters` : item.status} · {item.status}</small></span></label>
-              <span className={`bulk-file-status ${item.status}`}>{item.status}</span>
-              {item.error_message && <p className="bulk-file-error">{item.error_message}</p>}
-              {item.result_metadata && <details className="bulk-file-detail"><summary>View detection report</summary><pre>{JSON.stringify(item.result_metadata,null,2)}</pre></details>}
-              {item.result_text && <details className="bulk-file-detail"><summary>Preview result</summary><pre>{item.result_text}</pre></details>}
-            </div>)}</div>
-            <div className="bulk-result-actions"><button className="button button-secondary" type="button" disabled={!selectedBulkIds.length || bulkBusy} onClick={() => void humanizeSelectedBulk()}>Humanize selected ({selectedBulkIds.length})</button><button className="button button-primary" type="button" disabled={bulkBatch.completed_files === 0} onClick={() => void downloadFile(`/api/v1/bulk/jobs/${bulkBatch.id}/download`,`clara-batch-${bulkBatch.id}.zip`).catch((e) => setNotice(e.message))}>Download results ZIP</button></div>
-          </section>}
-        </section>}
+        </div>
+        <div className="hero-product" aria-label="CLARA writing workspace preview">
+          <div className="product-window">
+            <div className="window-top"><div className="window-brand"><span className="window-mark">c.</span><strong>CLARA</strong><small>WORKSPACE</small></div><div className="window-controls"><i /><i /><i /></div></div>
+            <div className="window-body">
+              <div className="window-sidebar"><span className="sidebar-active">✳</span><span>⌕</span><span>↝</span><span>Aa</span><span className="sidebar-spacer" /><span>⚙</span></div>
+              <div className="window-editor">
+                <div className="editor-heading"><div><small>YOUR WORKSPACE</small><strong>Make your writing clearer.</strong></div><span className="editor-status"><i /> Ready</span></div>
+                <div className="editor-sample"><small>UNTITLED DOCUMENT</small><p>Good writing starts with a clear idea. The right words help that idea travel further, without losing what made it yours.</p><div className="sample-line long" /><div className="sample-line" /><div className="sample-line short" /></div>
+                <div className="preview-tools"><span><b>01</b> Detect</span><span><b>02</b> Humanize</span><span><b>03</b> Rewrite</span></div>
+                <div className="preview-footer"><span>✳ &nbsp;CLARA assistant</span><span>Ready to refine ↗</span></div>
+              </div>
+            </div>
+          </div>
+          <div className="floating-note note-top"><span className="note-icon">✳</span><div><strong>Keep your voice</strong><small>Meaning stays in focus</small></div></div>
+          <div className="floating-note note-bottom"><span className="note-check">✓</span><div><strong>One clear workflow</strong><small>From insight to improvement</small></div></div>
+          <div className="hero-glow" />
+        </div>
+      </section>
 
-        <footer className="page-footer"><span>CLARA <i>·</i> WRITING INTELLIGENCE</span><span>WORDS, REIMAGINED</span></footer>
-      </div>
-    </section>
+      <div className="capability-strip"><span>MADE FOR BETTER WRITING</span><i /> AI DETECTION <i /> HUMANIZATION <i /> HUMAN LANGUAGE REWRITE <i /> VOCABULARY ENHANCEMENT</div>
 
-    {libraryOpen && <div className="overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setLibraryOpen(false); }}><section className="dialog library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-title"><div className="dialog-header"><div><p className="eyebrow">WORKSPACE</p><h2 id="library-title">Your documents</h2></div><button className="icon-button" onClick={() => setLibraryOpen(false)} aria-label="Close"><Icon name="x"/></button></div>
-      {loadingDocs ? <div className="dialog-empty">Loading documents…</div> : documents.length ? <div className="document-list">{documents.map((doc) => <div className="document-row" key={doc.id}><button className="document-open" onClick={() => void openDocument(doc)}><strong>{doc.title}</strong><small>{doc.character_count.toLocaleString()} characters · Updated {new Date(doc.updated_at).toLocaleString()}</small></button><button className="text-button" onClick={() => void deleteDocument(doc.id)}>Delete</button></div>)}</div> : <div className="dialog-empty"><Icon name="files"/><strong>No saved documents yet.</strong><p>When you run detection or humanization, your source text is saved here automatically.</p></div>}
-      <div className="dialog-footer"><button className="button button-secondary" onClick={() => void loadDocuments()}>Refresh</button><button className="button button-primary" onClick={() => setLibraryOpen(false)}>Close</button></div></section></div>}
-  </main>;
+      <section className="live-demo-section" id="how-it-works">
+        <div className="section-intro">
+          <div className="section-eyebrow">TRY CLARA / NO ACCOUNT NEEDED</div>
+          <h2>See what your words<br /><em>can become.</em></h2>
+          <p>Start with a piece of writing. Choose what you want to do. CLARA will take it from there.</p>
+          <div className="demo-points"><span><b>01</b> Paste your text</span><span><b>02</b> Choose a tool</span><span><b>03</b> Review your result</span></div>
+        </div>
+        <div className="live-demo-card">
+          <div className="demo-card-heading"><div><span className="demo-spark">✳</span><div><strong>Try the CLARA workspace</strong><small>A quick preview, right here on the page</small></div></div><span className="free-tag">FREE PREVIEW</span></div>
+          <div className="demo-tool-tabs" role="group" aria-label="Choose a writing tool">
+            {(["ai_detector", "ai_remover", "human_language_rewrite"] as GuestFeature[]).map((item, index) => (
+              <button key={item} type="button" className={feature === item ? "demo-tab selected" : "demo-tab"} onClick={() => { setFeature(item); setResult(null); setError(""); }}><span>{["⌕", "↝", "Aa"][index]}</span>{featureNames[item]}</button>
+            ))}
+          </div>
+          <label className="demo-input-label" htmlFor="guest-writing">YOUR TEXT <span>{words} / 250 WORDS</span></label>
+          <textarea id="guest-writing" value={text} onChange={(event) => { setText(event.target.value); setResult(null); }} placeholder="Paste a paragraph here to get started…" />
+          <div className="demo-card-footer"><span><i /> Your text is processed securely</span><button type="button" className="run-demo-button" disabled={busy || !text.trim() || words > 250} onClick={runGuest}>{busy ? "Working…" : "Run " + (feature === "ai_detector" ? "detection" : feature === "ai_remover" ? "humanizer" : "rewrite")} <span>→</span></button></div>
+          {error && <p role="alert" className="demo-error">{error}</p>}
+          {result && <div className="demo-result" aria-live="polite"><div className="result-heading"><strong>{feature === "ai_detector" ? "Your detection assessment" : "Your revised writing"}</strong><span>COMPLETE</span></div>{result.output_text && <textarea aria-label="CLARA result" readOnly value={result.output_text} />}{metadata.length > 0 && <div className="result-metrics">{metadata.map(([key, value]) => <div key={key}><small>{readableLabel(key)}</small><strong>{readableValue(value)}</strong></div>)}</div>}<p>{result.notice}</p></div>}
+          <p className="demo-disclaimer">Guest preview: up to 250 words per operation. <Link href="/workspace">Create a free account</Link> for a 700-word limit.</p>
+        </div>
+      </section>
+
+      <section className="tools-section" id="tools">
+        <div className="tools-heading"><div><div className="section-eyebrow">THE CLARA TOOLKIT</div><h2>Everything your writing needs.<br /><em>Nothing it doesn&apos;t.</em></h2></div><p>One considered set of tools to understand, improve and refine your writing—without losing the idea behind it.</p></div>
+        <div className="tool-showcase-grid">
+          <article className="tool-showcase tool-detector"><div className="tool-card-topline"><span>01 / ANALYSE</span><span>↗</span></div><div className="tool-illustration detector-illustration"><div className="scan-document"><small>TEXT ANALYSIS</small><div /><div /><div /><div /><div className="highlight-line" /><div /></div><div className="scan-bubble">✳ &nbsp;Signals found</div></div><h3>AI Detector</h3><p>Explore writing patterns with an assessment that gives you context—not a claim of certainty.</p><Link href="/workspace">Explore detector <span>→</span></Link></article>
+          <article className="tool-showcase tool-humanizer"><div className="tool-card-topline"><span>02 / REFINE</span><span>↗</span></div><div className="tool-illustration humanizer-illustration"><div className="rewrite-paper"><small>BEFORE</small><p>It is important to note that…</p><div className="rewrite-arrow">↓</div><small>AFTER</small><p className="natural-copy">Here&apos;s what matters…</p></div><span className="humanizer-star">✳</span></div><h3>AI Humanizer</h3><p>Turn stiff, mechanical passages into natural language while keeping the meaning you intended.</p><Link href="/workspace">Explore humanizer <span>→</span></Link></article>
+          <article className="tool-showcase tool-rewrite"><div className="tool-card-topline"><span>03 / REWRITE</span><span>↗</span></div><div className="tool-illustration rewrite-illustration"><div className="rewrite-word">Aa<span>↗</span></div><div className="word-chips"><i>Clarity</i><i>Flow</i><i>Voice</i></div><div className="rewrite-lines"><b /><b /><b /></div></div><h3>Human Language Rewrite</h3><p>Improve flow, clarity and readability with writing that feels direct, natural and considered.</p><Link href="/workspace">Explore rewrite <span>→</span></Link></article>
+        </div>
+        <div className="vocabulary-banner"><div className="vocabulary-icon">Aa</div><div><small>COMING TO THE CLARA TOOLKIT</small><strong>Vocabulary Enhancement</strong><p>Find sharper words, discover alternatives and express your ideas with greater precision.</p></div><span className="coming-badge">IN DEVELOPMENT</span></div>
+      </section>
+
+      <section className="manifesto-section"><div className="manifesto-mark">“</div><p>Better writing isn&apos;t about sounding like someone else. It&apos;s about making <em>your meaning</em> easier to understand.</p><span>THE CLARA PRINCIPLE</span></section>
+
+      <section className="pricing-section" id="plans">
+        <div className="pricing-heading"><div className="section-eyebrow">SIMPLE, TRANSPARENT PLANS</div><h2>Room to write.<br /><em>At every stage.</em></h2><p>Start free. Move up when your work needs more room.</p></div>
+        <div className="pricing-grid">
+          <article className="pricing-card"><div className="pricing-card-top"><span>01 / GET STARTED</span><span className="plan-status">AVAILABLE</span></div><h3>Free</h3><p className="pricing-description">Everything you need to begin working with CLARA.</p><div className="price-value">₹0 <small>/ forever</small></div><Link className="plan-button plan-button-light" href="/workspace">Get started free <span>→</span></Link><div className="plan-divider" /><small className="included-label">INCLUDED</small><ul><li>700 words per operation</li><li>AI Detector</li><li>AI Humanizer</li><li>Human Language Rewrite</li><li>Personal workspace and history</li><li>Bulk processing not included</li></ul></article>
+          <article className="pricing-card pricing-pro"><div className="pricing-card-top"><span>02 / FOR MORE WORK</span><span className="plan-status plan-status-soon">COMING SOON</span></div><h3>Pro</h3><p className="pricing-description">More capacity and batch workflows for focused work.</p><div className="price-value">Coming soon</div><Link className="plan-button plan-button-dark" href="/workspace">Explore CLARA <span>→</span></Link><div className="plan-divider" /><small className="included-label">PLANNED BENEFITS</small><ul><li>5,000 words per operation</li><li>AI Detector and Humanizer</li><li>Human Language Rewrite</li><li>Bulk processing up to 5,000 combined words</li><li>Multiple files per batch</li><li>Priority access to new tools</li></ul></article>
+          <article className="pricing-card pricing-plus"><div className="pricing-card-top"><span>03 / FOR POWER USERS</span><span className="plan-status plan-status-soon">COMING SOON</span></div><h3>Plus</h3><p className="pricing-description">A higher-capacity plan for demanding writing workflows.</p><div className="price-value">Coming soon</div><Link className="plan-button plan-button-light" href="/workspace">Discover CLARA <span>→</span></Link><div className="plan-divider" /><small className="included-label">PLANNED DIRECTION</small><ul><li>Higher limits than Pro</li><li>Expanded workflow capacity</li><li>All core writing tools</li><li>Designed for heavier usage</li><li>Plan details announced before launch</li></ul></article>
+        </div>
+        <p className="pricing-footnote">Each word allowance applies per operation. Pro bulk processing is capped at 5,000 combined extracted words. Paid plans are not yet available for purchase.</p>
+      </section>
+
+      <section className="faq-section" id="faq"><div className="faq-heading"><div className="section-eyebrow">A FEW GOOD QUESTIONS</div><h2>Good to know.<br /><em>Before you begin.</em></h2><p>Still have a question? Start in your CLARA workspace.</p><Link href="/workspace">Open CLARA ↗</Link></div><div className="faq-list"><details><summary>What can I do with CLARA? <span>＋</span></summary><p>CLARA brings AI detection, AI humanization and human-language rewriting into one workspace. Vocabulary Enhancement is planned as an additional tool.</p></details><details><summary>How do the word limits work? <span>＋</span></summary><p>Word limits apply to each operation. Guest previews support up to 250 words, Free accounts support 700 words, and the planned Pro limit is 5,000 words per operation.</p></details><details><summary>Can I process multiple files at once? <span>＋</span></summary><p>Bulk processing is planned for Pro and above. The Pro batch limit is 5,000 combined extracted words across its files.</p></details><details><summary>Does an AI detection result prove who wrote something? <span>＋</span></summary><p>No. AI detection is an estimate based on patterns in text. It cannot conclusively establish authorship and should be interpreted with context.</p></details><details><summary>Are paid plans available now? <span>＋</span></summary><p>Not yet. Pro and Plus are being prepared. Their pricing and final feature details will be published before subscriptions open.</p></details></div></section>
+
+      <section className="final-cta"><div className="final-cta-orb" /><div className="section-eyebrow">YOUR NEXT DRAFT STARTS HERE</div><h2>Make room for<br /><em>better writing.</em></h2><p>Bring your words. Keep your voice. Let CLARA help with the rest.</p><Link href="/workspace" className="final-cta-button">Start using CLARA free <span>→</span></Link><small>NO CREDIT CARD REQUIRED TO GET STARTED</small></section>
+
+      <footer className="marketing-footer"><div className="footer-main"><div><Link className="marketing-brand footer-brand" href="/">clara<span>.</span></Link><p>Writing intelligence, with intention.</p></div><div className="footer-links"><div><small>PRODUCT</small><a href="#tools">AI Detector</a><a href="#tools">AI Humanizer</a><a href="#tools">Human Language Rewrite</a><a href="#plans">Pricing</a></div><div><small>CLARA</small><a href="#how-it-works">How it works</a><a href="#faq">FAQs</a><Link href="/workspace">Workspace</Link><button type="button" onClick={() => setSettings(true)}>Cookie settings</button></div></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} CLARA. All rights reserved.</span><span>Made for words that matter.</span></div></footer>
+
+      {choice === null && <aside className="cookie-banner" role="dialog" aria-label="Cookie preferences"><div><small>YOUR PRIVACY, YOUR CHOICE</small><h3>Cookies, on your terms.</h3><p>Essential storage supports core functionality. Optional analytics remain off unless you allow them. You can change your choice at any time.</p></div><div><button type="button" onClick={() => save("rejected")}>Reject optional</button><button type="button" className="cookie-accept" onClick={() => save("accepted")}>Accept all</button></div></aside>}
+      {settings && <div className="cookie-overlay"><section role="dialog" aria-modal="true"><button type="button" className="cookie-x" onClick={() => setSettings(false)}>×</button><small>PRIVACY SETTINGS</small><h3>Your cookie choice</h3><p><b>Essential storage</b> — always active for core functionality.</p><p><b>Optional analytics</b> — not activated unless you choose to allow them.</p><button type="button" onClick={() => save("rejected")}>Reject optional</button><button type="button" className="cookie-accept" onClick={() => save("accepted")}>Accept all</button></section></div>}
+    </main>
+  );
 }

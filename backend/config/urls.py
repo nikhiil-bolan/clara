@@ -12,4 +12,4 @@ def root(request):
 @permission_classes([AllowAny])
 def health(request):
     return Response({"status":"ok","service":"clara-api"})
-urlpatterns = [path("", root), path("health", health), path("api/v1/auth/", include("accounts.urls")), path("api/v1/documents", include("documents.urls")), path("api/v1/processing/jobs", include("processing.urls")), path("api/v1/bulk/", include("processing.bulk_urls")), path("api/v1/models/", include("services.urls")), path("api/v1/system/", include("services.system_urls"))]
+urlpatterns = [path("", root), path("health", health), path("api/v1/auth/", include("accounts.urls")), path("api/v1/documents/", include("documents.urls")), path("api/v1/processing/jobs/", include("processing.urls")), path("api/v1/bulk/", include("processing.bulk_urls")), path("api/v1/models/", include("services.urls")), path("api/v1/system/", include("services.system_urls"))]

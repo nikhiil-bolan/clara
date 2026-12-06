@@ -1,29 +1,74 @@
 from django.conf import settings
 from django.db import connection
-from rest_framework.decorators import api_view,permission_classes
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework import status
 import redis
 from qdrant_client import QdrantClient
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def system_info(request):
-    return Response({"application":"CLARA","environment":"development" if settings.DEBUG else "production","ai_inference":"claude_api" if settings.CLAUDE_API_KEY and settings.CLAUDE_MODEL else "not_configured","features":["ai_detector","ai_remover","human_language_rewrite"]})
+    return Response({
+        "application": "CLARA",
+        "environment": "development" if settings.DEBUG else "production",
+        "ai_inference": "claude_api" if settings.CLAUDE_API_KEY and settings.CLAUDE_MODEL else "not_configured",
+        "features": ["ai_detector", "ai_remover", "human_language_rewrite"],
+    })
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def dependency_health(request):
-    checks={}
+    checks = {}
+
     try:
-        with connection.cursor() as c:c.execute("SELECT 1")
-        checks["postgresql"]={"status":"connected"}
-    except Exception as e:checks["postgresql"]={"status":"unavailable","error":type(e).__name__}
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+        checks["postgresql"] = {"status": "connected", "required": True}
+    except Exception as exc:
+        checks["postgresql"] = {"status": "unavailable", "required": True, "error": type(exc).__name__}
+
+    redis_client = redis.Redis.from_url(
+        settings.REDIS_URL,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+    )
     try:
-        client=redis.Redis.from_url(settings.REDIS_URL,socket_connect_timeout=2,socket_timeout=2)
-        checks["redis"]={"status":"connected"} if client.ping() else {"status":"unavailable"}; client.close()
-    except Exception as e:checks["redis"]={"status":"unavailable","error":type(e).__name__}
+        redis_client.ping()
+        checks["redis"] = {"status": "connected", "required": True}
+    except Exception as exc:
+        checks["redis"] = {"status": "unavailable", "required": True, "error": type(exc).__name__}
+    finally:
+        redis_client.close()
+
+    # Qdrant is intentionally optional and is not used by the current workflows.
+    qdrant_client = QdrantClient(
+        url=settings.QDRANT_URL,
+        api_key=settings.QDRANT_API_KEY or None,
+        timeout=3,
+    )
     try:
-        client=QdrantClient(url=settings.QDRANT_URL,api_key=settings.QDRANT_API_KEY or None,timeout=3); client.get_collections(); client.close(); checks["qdrant"]={"status":"connected"}
-    except Exception as e:checks["qdrant"]={"status":"unavailable","error":type(e).__name__}
-    healthy=all(v["status"]=="connected" for v in checks.values())
-    return Response({"status":"healthy" if healthy else "degraded","checks":checks},status=200 if healthy else 503)
+        qdrant_client.get_collections()
+        checks["qdrant"] = {"status": "connected", "required": False}
+    except Exception as exc:
+        checks["qdrant"] = {
+            "status": "optional_unavailable",
+            "required": False,
+            "error": type(exc).__name__,
+        }
+    finally:
+        qdrant_client.close()
+
+    required_healthy = all(
+        checks[name]["status"] == "connected"
+        for name in ("postgresql", "redis")
+    )
+    return Response(
+        {
+            "status": "healthy" if required_healthy else "degraded",
+            "checks": checks,
+        },
+        status=200 if required_healthy else 503,
+    )

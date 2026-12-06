@@ -1,4 +1,6 @@
-import asyncio, io, logging, os
+import asyncio
+import io
+import logging
 from celery import shared_task
 from django.core.files.storage import default_storage
 from django.utils import timezone
@@ -7,82 +9,138 @@ from .bulk_models import BulkBatch, BulkFile
 from documents.models import Document
 from services.feature_pipeline import run_feature
 
-logger = logging.getLogger('clara.bulk')
+logger = logging.getLogger("clara.bulk")
 MAX_CHARS = 200000
 
+
 def extract_text(path, filename):
-    ext = filename.rsplit('.', 1)[-1].lower()
-    with default_storage.open(path, 'rb') as stream:
+    ext = filename.rsplit(".", 1)[-1].lower()
+    with default_storage.open(path, "rb") as stream:
         raw = stream.read(25 * 1024 * 1024 + 1)
-    if len(raw) > 25 * 1024 * 1024: raise ValueError('File exceeds the 25 MB limit.')
-    if ext in ('txt','md'): text = raw.decode('utf-8-sig')
-    elif ext == 'docx':
+    if len(raw) > 25 * 1024 * 1024:
+        raise ValueError("File exceeds the 25 MB limit.")
+    if ext in ("txt", "md"):
+        text = raw.decode("utf-8-sig")
+    elif ext == "docx":
         from docx import Document as DocxDocument
-        doc = DocxDocument(io.BytesIO(raw)); text = '\n\n'.join(p.text for p in doc.paragraphs)
+        doc = DocxDocument(io.BytesIO(raw))
+        text = "\n\n".join(p.text for p in doc.paragraphs)
         for table in doc.tables:
-            text += '\n' + '\n'.join(' | '.join(c.text for c in row.cells) for row in table.rows)
-    elif ext == 'pdf':
+            text += "\n" + "\n".join(" | ".join(c.text for c in row.cells) for row in table.rows)
+    elif ext == "pdf":
         from pypdf import PdfReader
         reader = PdfReader(io.BytesIO(raw))
-        if len(reader.pages) > 100: raise ValueError('PDF exceeds the 100-page limit.')
-        text = '\n\n'.join(page.extract_text() or '' for page in reader.pages)
-        if not text.strip(): raise ValueError('No selectable text found. Scanned PDFs require OCR, which is not enabled in this release.')
-    elif ext == 'rtf':
+        if len(reader.pages) > 100:
+            raise ValueError("PDF exceeds the 100-page limit.")
+        text = "\n\n".join(page.extract_text() or "" for page in reader.pages)
+        if not text.strip():
+            raise ValueError("No selectable text found. Scanned PDFs require OCR, which is not enabled in this release.")
+    elif ext == "rtf":
         from striprtf.striprtf import rtf_to_text
-        text = rtf_to_text(raw.decode('utf-8', errors='replace'))
-    else: raise ValueError('Unsupported file type. Supported: TXT, DOCX, PDF, RTF and MD.')
+        text = rtf_to_text(raw.decode("utf-8", errors="replace"))
+    else:
+        raise ValueError("Unsupported file type. Supported: TXT, DOCX, PDF, RTF and MD.")
     text = text.strip()
-    if not text: raise ValueError('No readable text was found in this file.')
-    if len(text) > MAX_CHARS: raise ValueError('Extracted text exceeds the 200,000-character limit.')
+    if not text:
+        raise ValueError("No readable text was found in this file.")
+    if len(text) > MAX_CHARS:
+        raise ValueError("Extracted text exceeds the 200,000-character limit.")
     return text
+
 
 def refresh_batch(batch_id):
     batch = BulkBatch.objects.get(pk=batch_id)
     rows = list(batch.files.all())
-    done = sum(f.status == 'completed' for f in rows)
-    failed = sum(f.status == 'failed' for f in rows)
-    active = any(f.status in ('queued','extracting','processing') for f in rows)
+    done = sum(f.status == "completed" for f in rows)
+    failed = sum(f.status == "failed" for f in rows)
+    active = any(f.status in ("queued", "extracting", "processing") for f in rows)
     batch.completed_files, batch.failed_files = done, failed
-    if active: batch.status = 'processing'
-    elif failed and done: batch.status = 'completed_with_errors'
-    elif failed: batch.status = 'failed'
-    else: batch.status = 'completed'
-    batch.save(update_fields=['completed_files','failed_files','status','updated_at'])
+    if active:
+        batch.status = "processing"
+    elif failed and done:
+        batch.status = "completed_with_errors"
+    elif failed:
+        batch.status = "failed"
+    else:
+        batch.status = "completed"
+    batch.save(update_fields=["completed_files", "failed_files", "status", "updated_at"])
 
-@shared_task(name='processing.run_bulk_file')
+
+@shared_task(name="processing.run_bulk_file")
 def run_bulk_file(file_id):
-    item = BulkFile.objects.select_related('batch','batch__owner').filter(pk=file_id).first()
-    if not item or item.status not in ('queued',): return
+    item = BulkFile.objects.select_related("batch", "batch__owner").filter(pk=file_id).first()
+    if not item or item.status != "queued":
+        return
     try:
-        item.status='extracting'; item.save(update_fields=['status'])
-        text = extract_text(item.file.name, item.original_name)
+        item.status = "extracting"
+        item.save(update_fields=["status"])
+        source = extract_text(item.file.name, item.original_name)
         with transaction.atomic():
-            doc = Document.objects.create(owner=item.batch.owner, title=item.original_name[:240], original_text=text, current_text=text, character_count=len(text))
-            item.document = doc; item.extracted_characters=len(text); item.status='processing'; item.save(update_fields=['document','extracted_characters','status'])
-        feature = 'ai_detector' if item.operation == 'detect' else 'ai_remover'
-        output, metadata = asyncio.run(run_feature(feature, text))
+            doc = Document.objects.create(
+                owner=item.batch.owner,
+                title=item.original_name[:240],
+                original_text=source,
+                current_text=source,
+                character_count=len(source),
+            )
+            item.document = doc
+            item.extracted_characters = len(source)
+            item.status = "processing"
+            item.save(update_fields=["document", "extracted_characters", "status"])
+
+        if item.batch.action in ("detect", "both"):
+            _, detector_metadata = asyncio.run(run_feature("ai_detector", source))
+        else:
+            detector_metadata = None
+
+        if item.batch.action in ("humanize", "both"):
+            output, humanizer_metadata = asyncio.run(run_feature("ai_remover", source))
+        else:
+            output, humanizer_metadata = None, None
+
         item.result_text = output
-        item.result_metadata = metadata
-        item.status='completed'; item.completed_at=timezone.now(); item.error_message=None
-        item.save(update_fields=['result_text','result_metadata','status','completed_at','error_message'])
+        item.result_metadata = {
+            "requested_action": item.batch.action,
+            "detection": detector_metadata,
+            "humanization": humanizer_metadata,
+        }
+        item.status = "completed"
+        item.completed_at = timezone.now()
+        item.error_message = None
+        item.save(update_fields=["result_text", "result_metadata", "status", "completed_at", "error_message"])
     except Exception as exc:
-        logger.exception('Bulk file %s failed', file_id)
-        item.status='failed'; item.error_message=str(exc)[:1000]; item.completed_at=timezone.now()
-        item.save(update_fields=['status','error_message','completed_at'])
+        logger.exception("Bulk file %s failed", file_id)
+        item.status = "failed"
+        item.error_message = str(exc)[:1000]
+        item.completed_at = timezone.now()
+        item.save(update_fields=["status", "error_message", "completed_at"])
     finally:
         refresh_batch(item.batch_id)
 
-@shared_task(name='processing.run_bulk_humanize')
+
+@shared_task(name="processing.run_bulk_humanize")
 def run_bulk_humanize(file_id):
-    item = BulkFile.objects.select_related('batch','batch__owner').filter(pk=file_id).first()
-    if not item or not item.document_id: return
+    item = BulkFile.objects.select_related("batch", "batch__owner").filter(pk=file_id).first()
+    if not item or not item.document_id:
+        return
     try:
-        source = item.document.current_text or ''
-        item.status='processing'; item.operation='humanize'; item.error_message=None; item.save(update_fields=['status','operation','error_message'])
-        output, metadata = asyncio.run(run_feature('ai_remover', source))
-        item.result_text=output; item.result_metadata=metadata; item.status='completed'; item.completed_at=timezone.now()
-        item.save(update_fields=['result_text','result_metadata','status','completed_at'])
+        source = item.document.current_text or ""
+        item.status = "processing"
+        item.operation = "humanize"
+        item.error_message = None
+        item.save(update_fields=["status", "operation", "error_message"])
+        output, metadata = asyncio.run(run_feature("ai_remover", source))
+        item.result_text = output
+        previous_metadata = item.result_metadata or {}
+        item.result_metadata = {**previous_metadata, "humanization": metadata}
+        item.status = "completed"
+        item.completed_at = timezone.now()
+        item.save(update_fields=["result_text", "result_metadata", "status", "completed_at"])
     except Exception as exc:
-        logger.exception('Bulk humanize %s failed', file_id)
-        item.status='failed'; item.error_message=str(exc)[:1000]; item.completed_at=timezone.now(); item.save(update_fields=['status','error_message','completed_at'])
-    finally: refresh_batch(item.batch_id)
+        logger.exception("Bulk humanize %s failed", file_id)
+        item.status = "failed"
+        item.error_message = str(exc)[:1000]
+        item.completed_at = timezone.now()
+        item.save(update_fields=["status", "error_message", "completed_at"])
+    finally:
+        refresh_batch(item.batch_id)
