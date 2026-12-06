@@ -26,7 +26,7 @@ function readableValue(value: unknown): string {
   if (typeof value === "number") return Number.isInteger(value) ? String(value) : value.toFixed(1);
   if (typeof value === "string") return value.length > 110 ? value.slice(0, 107) + "…" : value;
   if (value === null || value === undefined) return "—";
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? String(value);
 }
 
 export default function Home() {
