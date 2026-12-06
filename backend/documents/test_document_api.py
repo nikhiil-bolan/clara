@@ -26,12 +26,15 @@ class DocumentAPITests(TestCase):
         self.assertEqual(document.character_count, len("Original draft."))
         self.assertEqual(document.versions.count(), 1)
 
+        detail = self.client.get(f"{self.collection_url}{document_id}")
+        self.assertEqual(detail.status_code, 200, f"Document detail route failed: {detail.data!r}")
+
         updated = self.client.patch(
             f"{self.collection_url}/{document_id}",
             {"title": "Final research notes", "content": "Revised draft with more detail."},
             format="json",
         )
-        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.status_code, 200, f"Document update failed: {updated.data!r}")
         document.refresh_from_db()
         self.assertEqual(document.title, "Final research notes")
         self.assertEqual(document.current_text, "Revised draft with more detail.")
@@ -89,7 +92,7 @@ class DocumentAPITests(TestCase):
             character_count=document.character_count,
         )
         response = self.client.delete(f"{self.collection_url}/{document.id}")
-        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.status_code, 204, f"Document delete failed: {response.data!r}")
         self.assertFalse(Document.objects.filter(pk=document.id).exists())
         self.assertFalse(DocumentVersion.objects.filter(document_id=document.id).exists())
 
