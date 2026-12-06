@@ -30,7 +30,7 @@ class DocumentAPITests(TestCase):
         self.assertEqual(detail.status_code, 200, f"Document detail route failed: {detail.data!r}")
 
         updated = self.client.patch(
-            f"{self.collection_url}/{document_id}",
+            f"{self.collection_url}{document_id}",
             {"title": "Final research notes", "content": "Revised draft with more detail."},
             format="json",
         )
@@ -41,11 +41,11 @@ class DocumentAPITests(TestCase):
         self.assertEqual(document.character_count, len(document.current_text))
         self.assertEqual(document.versions.count(), 2)
 
-        versions = self.client.get(f"{self.collection_url}/{document_id}/versions")
+        versions = self.client.get(f"{self.collection_url}{document_id}/versions")
         self.assertEqual(versions.status_code, 200)
         self.assertEqual([item["version_number"] for item in versions.data], [2, 1])
 
-        version_one = self.client.get(f"{self.collection_url}/{document_id}/versions/1")
+        version_one = self.client.get(f"{self.collection_url}{document_id}/versions/1")
         self.assertEqual(version_one.status_code, 200)
         self.assertEqual(version_one.data["content"], "Original draft.")
 
@@ -62,17 +62,17 @@ class DocumentAPITests(TestCase):
             current_text="Private",
             character_count=7,
         )
-        response = self.client.get(f"{self.collection_url}/{document.id}")
+        response = self.client.get(f"{self.collection_url}{document.id}")
         self.assertEqual(response.status_code, 404)
 
         response = self.client.patch(
-            f"{self.collection_url}/{document.id}",
+            f"{self.collection_url}{document.id}",
             {"content": "Attempted change"},
             format="json",
         )
         self.assertEqual(response.status_code, 404)
 
-        response = self.client.delete(f"{self.collection_url}/{document.id}")
+        response = self.client.delete(f"{self.collection_url}{document.id}")
         self.assertEqual(response.status_code, 404)
         self.assertTrue(Document.objects.filter(pk=document.id).exists())
 
@@ -91,7 +91,7 @@ class DocumentAPITests(TestCase):
             content=document.current_text,
             character_count=document.character_count,
         )
-        response = self.client.delete(f"{self.collection_url}/{document.id}")
+        response = self.client.delete(f"{self.collection_url}{document.id}")
         self.assertEqual(response.status_code, 204, f"Document delete failed: {response.data!r}")
         self.assertFalse(Document.objects.filter(pk=document.id).exists())
         self.assertFalse(DocumentVersion.objects.filter(document_id=document.id).exists())
