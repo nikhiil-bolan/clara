@@ -21,7 +21,7 @@ def create_job(request):
     doc=Document.objects.filter(pk=data["document_id"],owner=request.user).first()
     if doc is None:return Response({"detail":"Document not found"},status=404)
     limit = 5000 if request.user.plan == "pro" else 700
-    word_count = len(re.findall(r"\\S+", data["input_text"]))
+    word_count = len(re.findall(r"\S+", data["input_text"]))
     if word_count > limit:
         return Response({"detail": f"This {request.user.plan.title()} operation allows up to {limit:,} words. Your text contains {word_count:,} words. Nothing was processed."}, status=400)
     job=ProcessingJob.objects.create(document=doc,feature=data["feature"],status="queued",input_text=data["input_text"])
