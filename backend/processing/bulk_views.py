@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from .bulk_models import BulkBatch, BulkFile
 from .bulk_serializers import BulkBatchSerializer
-from .bulk_tasks import run_bulk_file, run_bulk_humanize
+from .bulk_tasks import run_bulk_file, run_bulk_humanize, refresh_batch
 
 ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
 MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
@@ -123,6 +123,8 @@ def create_bulk_batch(request):
     if queued == 0:
         batch.status='failed'; batch.failed_files=len(created); batch.save(update_fields=['status','failed_files'])
         return Response({'detail':'Processing queue unavailable. No files were queued.'},status=503)
+    refresh_batch(batch.id)
+    batch.refresh_from_db()
     return Response(BulkBatchSerializer(batch).data,status=202)
 
 @api_view(['GET'])
@@ -146,7 +148,8 @@ def humanize_bulk_files(request,batch_id):
         try: run_bulk_humanize.delay(str(item.id))
         except Exception:
             item.status='failed'; item.error_message='Processing queue unavailable.'; item.save(update_fields=['status','error_message'])
-    batch.status='processing'; batch.save(update_fields=['status','updated_at'])
+    refresh_batch(batch.id)
+    batch.refresh_from_db()
     return Response(BulkBatchSerializer(batch).data,status=202)
 
 @api_view(['GET'])
