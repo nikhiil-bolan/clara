@@ -1,7 +1,7 @@
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
 type RequestOptions = { method?: string; body?: unknown; auth?: boolean; retry?: boolean };
-export type ClaraUser = { id: string; email: string; display_name: string | null; status: string; created_at: string };
+export type ClaraUser = { id: string; email: string; display_name: string | null; status: string; plan: "free" | "pro"; created_at: string };
 export type TokenResponse = { access_token: string; refresh_token: string; token_type: string; expires_in: number; user: ClaraUser };
 export type ClaraDocument = { id: string; title: string; current_text: string | null; character_count: number; created_at: string; updated_at: string };
 export type DocumentList = { items: ClaraDocument[]; total: number; limit: number; offset: number };
