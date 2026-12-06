@@ -1,234 +1,288 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { api, ApiError, clearTokens, getAccessToken, saveTokens } from "../../lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ChangeEvent, FormEvent, InputHTMLAttributes } from "react";
+import { Icon } from "../../components/ui/icon";
+import { api, authApi, clearTokens, ClaraDocument, ClaraUser, getAccessToken, ProcessingJob, saveTokens, uploadFiles, downloadFile } from "../../lib/api";
 
-type User = { id?: string; email: string; display_name?: string; plan?: "free" | "pro" };
-type Doc = { id: string; title: string; current_text?: string; character_count?: number };
-type Job = {
-  id: string; document_id: string; feature: string; status: string; input_text: string;
-  output_text?: string | null; result_metadata?: Record<string, any> | null; error_message?: string | null;
-};
-const FEATURES = [
-  { id: "ai_detector", number: "01", title: "AI Detector", short: "Check writing", description: "Explore whether a passage shows patterns commonly associated with AI-generated writing.", action: "Analyse text", icon: "◉" },
-  { id: "ai_remover", number: "02", title: "AI Remover", short: "Refine naturally", description: "Make the writing feel more natural while preserving its meaning and important details.", action: "Humanise text", icon: "✳" },
-  { id: "human_language_rewrite", number: "03", title: "Rewrite in Human Language", short: "Say it clearly", description: "Express the same ideas in clear, natural and readable language.", action: "Rewrite text", icon: "↗" },
-] as const;
-type FeatureId = (typeof FEATURES)[number]["id"];
-const ACTIVE_STATUSES = ["queued", "running", "processing", "pending"];
-const errorMessage = (e: unknown) => e instanceof ApiError || e instanceof Error ? e.message : "Something went wrong. Please try again.";
+type AuthMode = "login" | "register";
+type WorkspaceMode = "single" | "bulk";
+type FileItem = { file: File; path: string };
+type BulkFileResult = { id: string; document_id?: string | null; original_name: string; relative_path: string; status: string; operation: string; extracted_characters: number; result_text: string | null; result_metadata: Record<string, unknown> | null; error_message: string | null };
+type BulkBatchResult = { id: string; action: string; status: string; total_files: number; completed_files: number; failed_files: number; progress_percent: number; files: BulkFileResult[] };
+const MAX_FILES = 100;
+const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const ACCEPTED = new Set(["txt", "docx", "pdf", "rtf", "md", "zip"]);
 
 export default function Home() {
-  const [ready, setReady] = useState(false);
-  const [token, setToken] = useState("");
-  const [user, setUser] = useState<User | null>(null);
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [user, setUser] = useState<ClaraUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [mode, setMode] = useState<WorkspaceMode>("single");
+  const [documentName, setDocumentName] = useState("Untitled document");
+  const [text, setText] = useState("");
+  const [documents, setDocuments] = useState<ClaraDocument[]>([]);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [loadingDocs, setLoadingDocs] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [docs, setDocs] = useState<Doc[]>([]);
-  const [showLibrary, setShowLibrary] = useState(false);
-  const [feature, setFeature] = useState<FeatureId>("ai_detector");
-  const [title, setTitle] = useState("Untitled document");
-  const [input, setInput] = useState("");
-  const [job, setJob] = useState<Job | null>(null);
-  const [models, setModels] = useState<any>(null);
-
-  const selected = useMemo(() => FEATURES.find((item) => item.id === feature)!, [feature]);
-  const wordLimit = user?.plan === "pro" ? 5000 : 700;
-  const wordCount = useMemo(() => input.trim() ? input.trim().split(/\\s+/).length : 0, [input]);
+  const [job, setJob] = useState<ProcessingJob | null>(null);
+  const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null);
+  const [lastOperation, setLastOperation] = useState<"detect" | "humanize" | null>(null);
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [bulkAction, setBulkAction] = useState<"detect" | "humanize" | "both">("detect");
+  const [bulkBatch, setBulkBatch] = useState<BulkBatchResult | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const stored = getAccessToken();
-    if (stored) setToken(stored);
-    setReady(true);
+    let alive = true;
+    async function restore() {
+      if (!getAccessToken()) { if (alive) setAuthReady(true); return; }
+      try { const me = await authApi.me(); if (alive) setUser(me); }
+      catch { clearTokens(); }
+      finally { if (alive) setAuthReady(true); }
+    }
+    void restore();
+    return () => { alive = false; };
   }, []);
 
-  useEffect(() => {
-    const requestedTool = new URLSearchParams(window.location.search).get("tool");
-    if (FEATURES.some((item) => item.id === requestedTool)) setFeature(requestedTool as FeatureId);
+  const loadDocuments = useCallback(async () => {
+    setLoadingDocs(true);
+    try { const result = await api<{ items: ClaraDocument[]; total: number }>("/api/v1/documents?limit=100&offset=0"); setDocuments(result.items); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "Could not load documents."); }
+    finally { setLoadingDocs(false); }
   }, []);
 
+  useEffect(() => { if (user) void loadDocuments(); }, [user, loadDocuments]);
   useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    api<User>("/api/v1/auth/me", { token })
-      .then((value) => { if (!cancelled) setUser(value); })
-      .catch(() => { if (!cancelled) { clearTokens(); setToken(""); setUser(null); } });
-    return () => { cancelled = true; };
-  }, [token]);
+    if (!bulkBatch || !["queued", "processing"].includes(bulkBatch.status)) return;
+    const timer = window.setTimeout(async () => {
+      try { setBulkBatch(await api<BulkBatchResult>(`/api/v1/bulk/jobs/${bulkBatch.id}`)); }
+      catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh bulk progress."); }
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [bulkBatch]);
 
   useEffect(() => {
-    if (!token || !user) return;
-    let cancelled = false;
-    api<{ items: Doc[] }>("/api/v1/documents?limit=50", { token })
-      .then((value) => { if (!cancelled) setDocs(value.items || []); })
-      .catch((e) => { if (!cancelled) setError(errorMessage(e)); });
-    api("/api/v1/models/status", { token })
-      .then((value) => { if (!cancelled) setModels(value); })
-      .catch(() => { if (!cancelled) setModels(null); });
-    return () => { cancelled = true; };
-  }, [token, user]);
+    if (!job || !["queued", "running"].includes(job.status)) return;
+    const timer = window.setTimeout(async () => {
+      try { setJob(await api<ProcessingJob>(`/api/v1/processing/jobs/${job.id}`)); }
+      catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh processing status."); }
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [job]);
 
-  useEffect(() => {
-    if (!token || !job || !ACTIVE_STATUSES.includes(job.status)) return;
-    let cancelled = false;
-    let timer: number | undefined;
-    const poll = async () => {
-      try {
-        const latest = await api<Job>(`/api/v1/processing/jobs/${job.id}`, { token });
-        if (cancelled) return;
-        setJob(latest);
-        if (ACTIVE_STATUSES.includes(latest.status)) timer = window.setTimeout(poll, 1800);
-      } catch (e) {
-        if (!cancelled) setError(errorMessage(e));
-      }
-    };
-    timer = window.setTimeout(poll, 1500);
-    return () => { cancelled = true; if (timer) window.clearTimeout(timer); };
-  }, [token, job?.id, job?.status]);
-
-  async function authenticate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError("");
+  async function startBulkProcessing() {
+    if (!files.length || bulkErrors || bulkBusy) return;
+    setBulkBusy(true); setNotice(""); setBulkBatch(null); setSelectedBulkIds([]);
     try {
-      const endpoint = mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
-      const body = mode === "login" ? { email, password } : { email, password, display_name: name };
-      const result = await api<{ access_token: string; refresh_token: string; user: User }>(endpoint, { method: "POST", body });
-      saveTokens(result.access_token, result.refresh_token); setToken(result.access_token); setUser(result.user);
-    } catch (e) { setError(errorMessage(e)); }
-    finally { setBusy(false); }
+      const form = new FormData();
+      form.append("action", bulkAction);
+      form.append("relative_paths", JSON.stringify(files.map((item) => item.path)));
+      files.forEach((item) => form.append("files", item.file, item.file.name));
+      const result = await uploadFiles<BulkBatchResult>("/api/v1/bulk/jobs", form);
+      setBulkBatch(result); setFiles([]);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not upload this batch."); }
+    finally { setBulkBusy(false); }
+  }
+
+  async function humanizeSelectedBulk() {
+    if (!bulkBatch || !selectedBulkIds.length || bulkBusy) return;
+    setBulkBusy(true); setNotice("");
+    try {
+      const result = await api<BulkBatchResult>(`/api/v1/bulk/jobs/${bulkBatch.id}/humanize`, { method: "POST", body: { file_ids: selectedBulkIds } });
+      setBulkBatch(result); setSelectedBulkIds([]);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not start humanization."); }
+    finally { setBulkBusy(false); }
+  }
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setAuthError(""); setAuthBusy(true);
+    try {
+      const result = authMode === "login" ? await authApi.login(email.trim(), password) : await authApi.register(email.trim(), password, displayName.trim());
+      saveTokens(result); setUser(result.user); setPassword("");
+    } catch (error) { setAuthError(error instanceof Error ? error.message : "Authentication failed."); }
+    finally { setAuthBusy(false); }
   }
 
   async function signOut() {
-    try {
-      const refresh = localStorage.getItem("clara_refresh_token");
-      if (refresh) await api("/api/v1/auth/logout", { method: "POST", body: { refresh_token: refresh }, token });
-    } catch { /* Clear the local session even if the server is unavailable. */ }
-    clearTokens(); setToken(""); setUser(null); setDocs([]); setJob(null); setInput(""); setError("");
+    try { await authApi.logout(); } catch { /* Clear local session even if the API is unreachable. */ }
+    clearTokens(); setUser(null); setDocuments([]); setJob(null); setText(""); setNotice("");
   }
 
-  async function runFeature(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!input.trim()) { setError("Add some text before starting."); return; }
-    if (wordCount > wordLimit) { setError(`Your ${user?.plan === "pro" ? "Pro" : "Free"} plan allows ${wordLimit.toLocaleString()} words per operation. This text contains ${wordCount.toLocaleString()} words.`); return; }
-    setBusy(true); setError(""); setNotice(""); setJob(null);
+  async function runOperation(operation: "detect" | "humanize") {
+    if (!text.trim()) return;
+    if (wordCount > wordLimit) { setNotice(`Your ${user?.plan === "pro" ? "Pro" : "Free"} plan allows ${wordLimit.toLocaleString()} words per operation. This text contains ${wordCount.toLocaleString()} words.`); return; }
+    setBusy(true); setNotice(""); setJob(null); setLastOperation(operation);
     try {
-      const document = await api<Doc>("/api/v1/documents", {
-        method: "POST", token, body: { title: title.trim() || "Untitled document", content: input },
-      });
-      const created = await api<Job>("/api/v1/processing/jobs", {
-        method: "POST", token, body: { feature, document_id: document.id, input_text: input },
-      });
-      setJob(created); setDocs((current) => [document, ...current.filter((item) => item.id !== document.id)]);
-    } catch (e) { setError(errorMessage(e)); }
+      let documentId = activeDocumentId;
+      if (documentId) {
+        await api(`/api/v1/documents/${documentId}`, { method: "PATCH", body: { title: documentName.trim() || "Untitled document", content: text } });
+      } else {
+        const created = await api<ClaraDocument>("/api/v1/documents", { method: "POST", body: { title: documentName.trim() || "Untitled document", content: text } });
+        documentId = created.id; setActiveDocumentId(created.id);
+      }
+      const createdJob = await api<ProcessingJob>("/api/v1/processing/jobs", { method: "POST", body: { feature: operation === "detect" ? "ai_detector" : "ai_remover", document_id: documentId, input_text: text } });
+      setJob(createdJob); void loadDocuments();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not start processing."); }
     finally { setBusy(false); }
   }
 
-  async function copyResult() {
-    if (!job?.output_text) return;
-    try { await navigator.clipboard.writeText(job.output_text); setNotice("Result copied to clipboard."); }
-    catch { setError("Clipboard access was blocked by your browser. Select and copy the result instead."); }
+  async function openDocument(document: ClaraDocument) {
+    try {
+      const full = await api<ClaraDocument>(`/api/v1/documents/${document.id}`);
+      setActiveDocumentId(full.id); setDocumentName(full.title); setText(full.current_text || ""); setJob(null); setLastOperation(null); setNotice(""); setLibraryOpen(false); setMode("single");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not open document."); }
   }
 
-  function chooseFeature(id: FeatureId) {
-    setFeature(id); setJob(null); setError(""); setNotice("");
+  async function deleteDocument(id: string) {
+    if (!window.confirm("Delete this document and its saved versions? This cannot be undone.")) return;
+    try { await api(`/api/v1/documents/${id}`, { method: "DELETE" }); setDocuments((items) => items.filter((item) => item.id !== id)); if (activeDocumentId === id) { setActiveDocumentId(null); setText(""); setDocumentName("Untitled document"); } }
+    catch (error) { setNotice(error instanceof Error ? error.message : "Could not delete document."); }
   }
 
-  function openDocument(document: Doc) {
-    setTitle(document.title); setInput(document.current_text || ""); setJob(null); setFeature("ai_detector"); setShowLibrary(false); setError("");
+  function addFiles(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.target.files || []);
+    const mapped = selected.map((file) => ({ file, path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name }));
+    setFiles((current) => {
+      const combined = [...current, ...mapped];
+      const unique = new Map<string, FileItem>();
+      combined.forEach((item) => unique.set(`${item.path}:${item.file.size}:${item.file.lastModified}`, item));
+      return Array.from(unique.values());
+    });
+    event.target.value = "";
   }
 
-  if (!ready) return <main className="loading-screen"><span className="brand-mark">CLARA<span>.</span></span><span className="loading-line" /></main>;
+  const wordLimit = user?.plan === "pro" ? 5000 : 700;
+  const wordCount = useMemo(() => text.trim() ? text.trim().split(/\s+/).length : 0, [text]);
 
-  if (!user) return (
-    <main className="auth-page">
-      <section className="auth-card">
-        <a className="brand-mark" href="/">CLARA<span>.</span></a>
-        <div className="auth-overline">A MORE THOUGHTFUL WRITING SPACE</div>
-        <h1>{mode === "login" ? <>Good writing<br /><em>starts here.</em></> : <>Make space for<br /><em>better words.</em></>}</h1>
-        <p className="auth-copy">{mode === "login" ? "Sign in to return to your private writing studio." : "Create your account and bring all three writing tools into one workspace."}</p>
-        <form className="auth-form" onSubmit={authenticate}>
-          {mode === "register" && <label>Your name<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required placeholder="How should we address you?" /></label>}
-          <label>Email address<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required placeholder="you@example.com" /></label>
-          <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={12} required placeholder="At least 12 characters" /></label>
-          {error && <p className="inline-error" role="alert">{error}</p>}
-          <button className="button button-dark auth-submit" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}<span>↗</span></button>
-        </form>
-        <p className="auth-toggle">{mode === "login" ? "New to CLARA?" : "Already have an account?"}<button onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>{mode === "login" ? "Create an account" : "Sign in"}</button></p>
-        <div className="auth-legal">YOUR WORKSPACE · YOUR WORDS · YOUR CONTROL</div>
-      </section>
-      <aside className="auth-art" aria-label="CLARA writing philosophy">
-        <div className="art-top"><span>CL / WRITING INTELLIGENCE</span><span>EST. FOR CLEARER WORDS</span></div>
-        <div className="art-statement">Make it<br />sound like<br /><em>you.</em></div>
-        <div className="art-bottom"><span>DETECT</span><i>—</i><span>REFINE</span><i>—</i><span>REWRITE</span></div>
-        <div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/>
-      </aside>
-    </main>
-  );
+  const fileStats = useMemo(() => ({
+    count: files.length,
+    bytes: files.reduce((sum, item) => sum + item.file.size, 0),
+    unsupported: files.filter(({ file }) => !ACCEPTED.has(file.name.split(".").pop()?.toLowerCase() || "")),
+    oversized: files.filter(({ file }) => file.size > MAX_FILE_BYTES),
+  }), [files]);
+  const bulkErrors = fileStats.count > MAX_FILES || fileStats.bytes > MAX_TOTAL_BYTES || fileStats.unsupported.length > 0 || fileStats.oversized.length > 0;
 
-  const isActive = !!job && ACTIVE_STATUSES.includes(job.status);
-  const isCompleted = job?.status === "completed";
-  const detector = feature === "ai_detector";
-  const generationStatus = models?.services?.generation?.status || models?.provider?.status || "Not checked";
+  if (!authReady) return <main className="auth-screen"><div className="auth-card"><span className="wordmark">CLARA<span className="wordmark-period">.</span></span><p className="auth-subtitle">Preparing your workspace…</p></div></main>;
+  if (!user) return <main className="auth-screen"><section className="auth-card">
+    <a className="wordmark auth-wordmark" href="/">CLARA<span className="wordmark-period">.</span></a>
+    <p className="eyebrow">WORDS, REIMAGINED</p><h1>{authMode === "login" ? "Welcome back." : "Create your account."}</h1>
+    <p className="auth-subtitle">{authMode === "login" ? "Sign in to continue to your writing workspace." : "Create a CLARA account to save and manage your work."}</p>
+    <form onSubmit={submitAuth} className="auth-form">
+      {authMode === "register" && <label className="auth-field"><span>YOUR NAME</span><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" maxLength={120} required placeholder="Your name" /></label>}
+      <label className="auth-field"><span>EMAIL ADDRESS</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required placeholder="you@example.com" /></label>
+      <label className="auth-field"><span>PASSWORD</span><div className="password-wrap"><input type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={authMode === "login" ? "current-password" : "new-password"} minLength={authMode === "register" ? 12 : 1} maxLength={128} required placeholder={authMode === "register" ? "At least 12 characters" : "Your password"} /><button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button></div></label>
+      {authError && <p className="form-error" role="alert">{authError}</p>}
+      <button className="button button-primary auth-submit" type="submit" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}<Icon name="arrow-right" /></button>
+    </form>
+    <p className="auth-switch">{authMode === "login" ? "New to CLARA?" : "Already have an account?"} <button type="button" onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setAuthError(""); }}> {authMode === "login" ? "Create an account" : "Sign in"}</button></p>
+    <p className="auth-footnote">Your account is managed by the CLARA API. Registration requires a password of at least 12 characters.</p>
+  </section></main>;
 
-  return (
-    <main className="studio-page">
-      <header className="studio-header">
-        <a className="brand-mark" href="/">CLARA<span>.</span></a>
-        <div className="header-center"><span className="header-pulse"/> YOUR PRIVATE WRITING STUDIO</div>
-        <div className="header-actions">
-          <button className={`library-button ${showLibrary ? "is-open" : ""}`} onClick={() => setShowLibrary((value) => !value)} aria-expanded={showLibrary}><span>▤</span> My documents <small>{docs.length}</small></button>
-          <div className="account-menu"><span className="account-avatar">{(user.display_name || user.email).slice(0, 1).toUpperCase()}</span><span className="account-name">{user.display_name || user.email}</span><button className="signout-button" onClick={signOut} aria-label="Sign out" title="Sign out">↗</button></div>
-        </div>
-      </header>
+  const completed = job?.status === "completed";
+  const pending = !!job && ["queued", "running"].includes(job.status);
+  const output = job?.output_text || "";
 
-      {showLibrary && <section className="library-drawer" aria-label="Saved documents"><div className="drawer-heading"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Recent documents</h2></div><button onClick={() => setShowLibrary(false)} aria-label="Close documents">×</button></div>{docs.length === 0 ? <p className="drawer-empty">Your saved documents will appear here after you run a tool.</p> : <div className="drawer-list">{docs.map((document) => <button key={document.id} className="drawer-document" onClick={() => openDocument(document)}><span className="document-glyph">▤</span><span><strong>{document.title}</strong><small>{(document.character_count ?? 0).toLocaleString()} characters</small></span><span className="drawer-arrow">↗</span></button>)}</div>}</section>}
+  return <main className="app-frame clara-workspace">
+    <aside className="sidebar">
+      <a className="wordmark" href="/" aria-label="CLARA home">CLARA<span className="wordmark-period">.</span></a>
+      <div className="workspace-switch"><span className="workspace-avatar">C</span><span><strong>Personal workspace</strong><small>Private workspace</small></span><Icon name="chevrons-up-down" /></div>
+      <div className="nav-group"><p className="nav-label">WORKSPACE</p><button className="nav-item active" type="button"><Icon name="scan-text"/>AI workspace</button><button className="nav-item" type="button" onClick={() => setLibraryOpen(true)}><Icon name="files"/>Documents</button></div>
+      <div className="sidebar-note"><span className="sidebar-note-mark">01</span><div><strong>One clear workflow</strong><p>Understand your writing. Improve it when you choose.</p></div></div>
+      <div className="sidebar-bottom"><div className="user-row"><span className="user-avatar">{(user.display_name || user.email).slice(0,1).toUpperCase()}</span><span><strong>{user.display_name || "Your account"}</strong><small>{user.email} · {(user.plan || "free").toUpperCase()}</small></span><button className="text-button signout" onClick={signOut}>Sign out</button></div></div>
+    </aside>
 
-      <section className="studio-main">
-        <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-rule"/> THE CLARA WORKSPACE</div><h1>Words, with <em>clarity.</em></h1><p className="welcome-copy">One space for every stage of your writing. Choose a tool, bring your text, and stay right here.</p></div><div className="welcome-index"><span>01 — 03</span><small>THREE TOOLS<br />ONE WORKSPACE</small></div></div>
+    <section className="main-column">
+      <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><Icon name="chevron-right"/><strong>{mode === "single" ? "AI workspace" : "Bulk processing"}</strong></div><div className="topbar-actions"><span className="connection-state"><i/>Connected</span><button className="avatar-button" aria-label="Account">{(user.display_name || user.email).slice(0,1).toUpperCase()}</button></div></header>
+      <div className="page-content unified-content">
+        <div className="workspace-heading"><div><p className="eyebrow">CLARA / WRITING INTELLIGENCE</p><h1>Clarity before <span>rewriting.</span></h1><p className="intro-copy">Understand the signals in your writing. Decide what happens next.</p></div><button className="button button-secondary" type="button" onClick={() => setLibraryOpen(true)}><Icon name="folder-open"/> Documents</button></div>
 
-        <nav className="tool-switcher" aria-label="Choose a CLARA tool">{FEATURES.map((item) => <button key={item.id} className={`tool-option ${feature === item.id ? "is-selected" : ""}`} onClick={() => chooseFeature(item.id)} aria-pressed={feature === item.id}><span className="tool-number">{item.number}</span><span className="tool-symbol">{item.icon}</span><span className="tool-copy"><strong>{item.title}</strong><small>{item.short}</small></span><span className="tool-chevron">↗</span></button>)}</nav>
-
-        <div className="workspace-heading"><div><span className="eyebrow">YOUR WRITING DESK / {selected.number}</span><h2>{selected.title}</h2><p>{selected.description}</p></div><span className="workspace-stamp">CLARA<br />STUDIO</span></div>
-
-        {error && <div className="notice notice-error" role="alert"><span>!</span>{error}<button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
-        {notice && <div className="notice notice-success" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss message">×</button></div>}
-
-        <div className="work-grid">
-          <section className="input-card">
-            <div className="card-topline"><label htmlFor="document-title">01 / DOCUMENT</label><span>PRIVATE WORKSPACE</span></div>
-            <form className="input-form" onSubmit={runFeature}>
-            <label className="document-title-label" htmlFor="document-title">Document name</label>
-            <input id="document-title" className="document-title-input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Give your writing a name" />
-            <div className="editor-divider"/>
-            <div className="editor-label-row"><label htmlFor="writing-input">02 / YOUR TEXT</label><span>UP TO {wordLimit.toLocaleString()} WORDS / OPERATION</span></div>
-            <textarea id="writing-input" className="writing-area" value={input} onChange={(e) => { setInput(e.target.value); if (job) setJob(null); }} placeholder="Paste your text here, or start writing…" maxLength={30000} />
-            <div className="editor-bottom"><span>{wordCount.toLocaleString()} / {wordLimit.toLocaleString()} words · {input.length.toLocaleString()} characters</span><button className="clear-button" type="button" onClick={() => { setInput(""); setJob(null); setError(""); setNotice(""); }} disabled={!input}>Clear text</button></div>
-            <button type="submit" className="button button-dark run-button" disabled={busy || !input.trim() || wordCount > wordLimit}><span>{busy ? "Starting your request…" : selected.action}</span><span className="button-arrow">↗</span></button>
-            </form>
-            <p className="privacy-caption"><span>◇</span> Your text is processed for this request. Review every result before using it.</p>
-          </section>
-
-          <aside className="result-card" aria-live="polite">
-            <div className="result-card-header"><div><span className="eyebrow">03 / YOUR RESULT</span><h3>{detector ? "Analysis" : "The revised text"}</h3></div><span className={`result-indicator ${isCompleted ? "is-done" : isActive ? "is-working" : ""}`}/></div>
-            {!job && <div className="result-placeholder"><div className="placeholder-mark">{detector ? "◉" : "✳"}</div><h4>Your result<br /><em>will appear here.</em></h4><p>{detector ? "Your assessment will appear here with clear context and appropriate uncertainty." : "Your refined writing will appear here, ready for you to review and copy."}</p><div className="placeholder-foot"><span>WAITING FOR TEXT</span><span>CL / 0{FEATURES.findIndex((item) => item.id === feature) + 1}</span></div></div>}
-            {job && <div className="result-body">
-              <div className="job-state-row"><span className="state-label">PROCESSING STATUS</span><strong className={`job-state state-${job.status}`}>{job.status.replaceAll("_", " ")}</strong></div>
-              {isActive && <div className="progress-note"><span className="progress-track"><i/></span><p>CLARA is working on your text. This panel will update automatically.</p></div>}
-              {isCompleted && detector && <div className="detector-assessment"><span className="assessment-label">ASSESSMENT</span><h4>{String(job.result_metadata?.label || "Assessment complete")}</h4><div className="assessment-stats"><div><strong>{typeof job.result_metadata?.ai_probability === "number" ? `${Math.round(job.result_metadata.ai_probability * 100)}%` : "—"}</strong><span>AI-associated signal</span></div><div><strong>{typeof job.result_metadata?.human_probability === "number" ? `${Math.round(job.result_metadata.human_probability * 100)}%` : "—"}</strong><span>Human-associated signal</span></div></div>{typeof job.result_metadata?.confidence === "string" && <p className="assessment-confidence">Assessment confidence: <strong>{job.result_metadata.confidence}</strong></p>}{typeof job.result_metadata?.explanation === "string" && <p className="assessment-explanation">{job.result_metadata.explanation}</p>}<p className="detector-caveat">This is a heuristic assessment of writing patterns, not proof of authorship. The displayed scores are not calibrated probabilities and can be wrong, especially for short, edited, translated or formulaic text.</p></div>}
-              {isCompleted && job.output_text && <div className="output-section"><div className="output-heading"><span>{detector ? "ANALYSIS NOTES" : "YOUR RESULT"}</span><button onClick={copyResult}>Copy text ↗</button></div><div className="output-text">{job.output_text}</div></div>}
-              {job.status === "failed" && <div className="failed-state"><span>!</span><h4>This request could not be completed.</h4><p>{job.error_message || "No result was produced. Please try again."}</p><button className="text-action" onClick={() => setJob(null)}>Try again ↗</button></div>}
-              {isCompleted && !job.output_text && !detector && <p className="no-output">The job completed, but no rewritten text was returned. Please try again.</p>}
-            </div>}
-            <div className="service-foot"><span>AI SERVICE</span><strong>{generationStatus}</strong><small>Connection status only — not a measure of model accuracy.</small></div>
-          </aside>
+        <div className="mode-switch" role="tablist" aria-label="Workspace mode">
+          <button type="button" role="tab" aria-selected={mode === "single"} className={mode === "single" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("single")}><Icon name="file-text"/><span><strong>Single document</strong><small>Work with one piece of writing</small></span></button>
+          <button type="button" role="tab" aria-selected={mode === "bulk"} className={mode === "bulk" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("bulk")}><Icon name="folders"/><span><strong>Bulk processing</strong><small>Review a collection of files</small></span><span className="mode-new">BULK</span></button>
         </div>
 
-        <footer className="studio-footer"><span>CLARA<span className="footer-dot">.</span> WORDS, REIMAGINED.</span><span>THREE TOOLS. ONE CLEARER VOICE.</span><span>MADE FOR YOUR WORDS</span></footer>
-      </section>
-    </main>
-  );
+        {mode === "single" ? <section className="single-workspace">
+          <div className="workbench-topline"><div><span className="step-marker">01</span><div><h2>AI detection</h2><p>Start with an assessment. Humanize only if you decide to.</p></div></div><span className="privacy-label"><Icon name="lock"/> PRIVATE WORKSPACE</span></div>
+          <div className="single-grid">
+            <section className="source-card">
+              <div className="card-heading"><div><span className="micro-label">SOURCE</span><h3>Your writing</h3></div><span className="card-index">01 / INPUT</span></div>
+              <label className="document-name-label" htmlFor="doc-name">DOCUMENT NAME</label><input id="doc-name" className="document-input" value={documentName} onChange={(e) => setDocumentName(e.target.value)} maxLength={240}/>
+              <div className="source-divider"/>
+              <div className="editor-label-row"><label className="micro-label" htmlFor="source-text">PASTE OR WRITE TEXT</label><button className="text-button" type="button" onClick={() => { setText(""); setJob(null); setLastOperation(null); setActiveDocumentId(null); }} disabled={!text}>Clear</button></div>
+              <textarea id="source-text" className="source-editor" value={text} onChange={(e) => { setText(e.target.value); setJob(null); setLastOperation(null); setNotice(""); }} maxLength={200000} placeholder="Paste your writing here. For the most useful assessment, include a complete passage rather than a single sentence." />
+              <div className="editor-meta"><span>{text.length.toLocaleString()} characters</span><span>{wordCount.toLocaleString()} / {wordLimit.toLocaleString()} words per operation</span></div>
+              <div className="source-actions"><div className="source-action-buttons"><button className="button button-primary detect-button" type="button" disabled={!text.trim() || busy || pending || wordCount > wordLimit} onClick={() => void runOperation("detect")}>{busy && lastOperation === "detect" ? "Starting analysis…" : pending ? "Processing…" : "Detect AI patterns"}<Icon name="arrow-right"/></button><button className="button button-secondary" type="button" disabled={!text.trim() || busy || pending} onClick={() => void runOperation("humanize")}>Humanize directly</button></div><span className="action-hint">Detection is an estimate, not proof of authorship.</span></div>
+              {notice && <p className="inline-notice" role="alert">{notice}</p>}
+            </section>
+
+            <aside className="analysis-card">
+              <div className="card-heading"><div><span className="micro-label">ANALYSIS</span><h3>{lastOperation === "humanize" ? "Rewritten result" : "Detection report"}</h3></div><span className="card-index">02 / OUTPUT</span></div>
+              {!job ? <div className="analysis-empty"><div className="empty-glyph"><Icon name="scan-search"/></div><h4>Your report starts here.</h4><p>Run detection to review writing-pattern indicators and the passages that may need a closer look.</p><div className="empty-rule"/><span>AWAITING SOURCE TEXT</span></div> : pending ? <div className="analysis-state"><div className="analysis-spinner"/><span className="micro-label">{job.status.toUpperCase()}</span><h4>{lastOperation === "humanize" ? "Improving your writing." : "Examining your writing."}</h4><p>CLARA is processing your request. This panel will update when the result is ready.</p></div> : job.status === "completed" ? <div className="analysis-complete"><span className="status-line"><i/> PROCESSING COMPLETE</span><h4>{lastOperation === "humanize" ? "Your revised text" : "Assessment received"}</h4>{lastOperation === "detect" ? <><p className="report-caveat">Detection signals are estimates and should not be treated as proof of who wrote the text.</p>{job.result_metadata && <pre className="metadata-output">{JSON.stringify(job.result_metadata, null, 2)}</pre>}</> : null}<div className="result-output">{output || "The job completed without a text output."}</div>{lastOperation === "detect" && <div className="humanize-next"><div><strong>Want to improve the writing?</strong><p>Review a rewritten version while keeping your original text.</p></div><button className="button button-primary" type="button" disabled={!text.trim() || busy} onClick={() => void runOperation("humanize")}>Humanize text<Icon name="arrow-right"/></button></div>}{lastOperation === "humanize" && <div className="result-buttons"><button className="button button-secondary" type="button" onClick={() => { if (output) setText(output); }}>Use revised text</button><button className="button button-secondary" type="button" onClick={() => void runOperation("detect")}>Run detection again</button></div>}</div> : <div className="analysis-state"><span className="micro-label">PROCESSING FAILED</span><h4>We couldn't complete this request.</h4><p>{job.error_message || "Please try again."}</p><button className="button button-secondary" onClick={() => setJob(null)}>Try again</button></div>}
+            </aside>
+          </div>
+          <div className="workspace-footnote"><span>CLARA DOES NOT CLAIM CERTAINTY ABOUT AUTHorship.</span><span>WORDS, REIMAGINED.</span></div>
+        </section> : <section className="bulk-workspace">
+          <div className="workbench-topline"><div><span className="step-marker">02</span><div><h2>Bulk processing</h2><p>Prepare a group of documents for review and processing.</p></div></div><span className="privacy-label"><Icon name="shield-check"/> FILES STAY UNDER YOUR CONTROL</span></div>
+          <div className="bulk-layout">
+            <section className="bulk-main-card">
+              <div className="card-heading"><div><span className="micro-label">COLLECTION</span><h3>Add documents or a folder</h3></div><span className="card-index">01 / UPLOAD</span></div>
+              <div className="upload-zone" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const dropped = Array.from(e.dataTransfer.files).map((file) => ({ file, path: file.name })); setFiles((current) => [...current, ...dropped]); }}>
+                <div className="upload-icon"><Icon name="folder-up"/></div><h4>Bring your documents together.</h4><p>Choose individual files, select a folder, or add a ZIP archive.</p>
+                <div className="upload-actions"><button className="button button-primary" type="button" onClick={() => fileInputRef.current?.click()}><Icon name="file-plus"/> Choose files</button><button className="button button-secondary" type="button" onClick={() => folderInputRef.current?.click()}><Icon name="folder"/> Choose folder</button></div>
+                <input ref={fileInputRef} type="file" multiple accept=".txt,.docx,.pdf,.rtf,.md,.zip" hidden onChange={addFiles}/>
+                <input ref={folderInputRef} type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as InputHTMLAttributes<HTMLInputElement>)} onChange={addFiles}/>
+                <span className="upload-spec">TXT · DOCX · PDF · RTF · MD · ZIP</span>
+              </div>
+              <div className="bulk-limits"><span><Icon name="file-check"/> Up to {MAX_FILES} files</span><span><Icon name="hard-drive"/> 25 MB per file</span><span><Icon name="database"/> 200 MB per batch</span></div>
+              {files.length > 0 && <div className="selected-files"><div className="selected-files-heading"><div><strong>{fileStats.count} selected {fileStats.count === 1 ? "file" : "files"}</strong><small>{(fileStats.bytes / (1024 * 1024)).toFixed(1)} MB total</small></div><button className="text-button" type="button" onClick={() => setFiles([])}>Remove all</button></div><div className="file-list">{files.map(({ file, path }, index) => <div className="file-row" key={`${path}:${file.lastModified}:${index}`}><Icon name="file-text"/><span><strong>{path}</strong><small>{(file.size / 1024).toFixed(0)} KB</small></span><button className="icon-button" type="button" aria-label={`Remove ${path}`} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><Icon name="x"/></button></div>)}</div></div>}
+              {bulkErrors && <div className="bulk-warning" role="alert">{fileStats.count > MAX_FILES ? `The batch exceeds the ${MAX_FILES}-file limit. ` : ""}{fileStats.bytes > MAX_TOTAL_BYTES ? "The batch exceeds 200 MB. " : ""}{fileStats.unsupported.length ? `${fileStats.unsupported.length} unsupported file(s). ` : ""}{fileStats.oversized.length ? `${fileStats.oversized.length} file(s) exceed 25 MB. ` : ""}Remove or replace the affected files to continue.</div>}
+            </section>
+            <aside className="bulk-options-card"><div className="card-heading"><div><span className="micro-label">PROCESSING</span><h3>Choose an operation</h3></div><span className="card-index">02 / ACTION</span></div>
+              <div className="operation-options">
+                <button type="button" className={`operation-option ${bulkAction === "detect" ? "selected" : ""}`} onClick={() => setBulkAction("detect")}><span className="operation-radio"/><span><strong>Detect AI patterns</strong><small>Create a report for every document.</small></span><Icon name="scan-search"/></button>
+                <button type="button" className={`operation-option ${bulkAction === "humanize" ? "selected" : ""}`} onClick={() => setBulkAction("humanize")}><span className="operation-radio"/><span><strong>Humanize documents</strong><small>Rewrite selected content directly.</small></span><Icon name="wand-sparkles"/></button>
+                <button type="button" className={`operation-option ${bulkAction === "both" ? "selected" : ""}`} onClick={() => setBulkAction("both")}><span className="operation-radio"/><span><strong>Detect, then choose</strong><small>Review reports before selecting files to humanize.</small></span><Icon name="workflow"/></button>
+              </div>
+              <div className="bulk-privacy"><Icon name="info"/><p>Files are uploaded to your authenticated CLARA workspace. Each file receives its own status and result. Scanned PDFs without selectable text will be reported as unsupported until OCR is added.</p></div>
+              <button className="button button-primary bulk-start" type="button" disabled={!files.length || bulkErrors || bulkBusy} onClick={() => void startBulkProcessing()}>{bulkBusy ? "Uploading and queueing…" : "Upload and start processing"}<Icon name="arrow-right"/></button>
+              <p className="bulk-smallprint">Maximum 100 files, 25 MB each and 200 MB total per batch.</p>
+              {notice && <p className="inline-notice" role="alert">{notice}</p>}
+            </aside>
+          </div>
+          {bulkBatch && <section className="bulk-results-card">
+            <div className="card-heading"><div><span className="micro-label">BATCH {bulkBatch.id.slice(0,8).toUpperCase()}</span><h3>Processing results</h3></div><strong>{bulkBatch.progress_percent}%</strong></div>
+            <div className="bulk-progress-track"><span style={{ width: `${bulkBatch.progress_percent}%` }}/></div>
+            <p className="bulk-progress-copy">{bulkBatch.completed_files} completed · {bulkBatch.failed_files} failed · {bulkBatch.total_files} total · {bulkBatch.status.replaceAll("_", " ")}</p>
+            <div className="bulk-result-list">{bulkBatch.files.map((item) => <div className="bulk-result-row" key={item.id}>
+              <label className="bulk-result-select"><input type="checkbox" checked={selectedBulkIds.includes(item.id)} disabled={item.status !== "completed" || !item.document_id} onChange={(event) => setSelectedBulkIds((current) => event.target.checked ? [...current,item.id] : current.filter((id) => id !== item.id))}/><span><strong>{item.relative_path}</strong><small>{item.extracted_characters ? `${item.extracted_characters.toLocaleString()} characters` : item.status} · {item.status}</small></span></label>
+              <span className={`bulk-file-status ${item.status}`}>{item.status}</span>
+              {item.error_message && <p className="bulk-file-error">{item.error_message}</p>}
+              {item.result_metadata && <details className="bulk-file-detail"><summary>View detection report</summary><pre>{JSON.stringify(item.result_metadata,null,2)}</pre></details>}
+              {item.result_text && <details className="bulk-file-detail"><summary>Preview result</summary><pre>{item.result_text}</pre></details>}
+            </div>)}</div>
+            <div className="bulk-result-actions"><button className="button button-secondary" type="button" disabled={!selectedBulkIds.length || bulkBusy} onClick={() => void humanizeSelectedBulk()}>Humanize selected ({selectedBulkIds.length})</button><button className="button button-primary" type="button" disabled={bulkBatch.completed_files === 0} onClick={() => void downloadFile(`/api/v1/bulk/jobs/${bulkBatch.id}/download`,`clara-batch-${bulkBatch.id}.zip`).catch((e) => setNotice(e.message))}>Download results ZIP</button></div>
+          </section>}
+        </section>}
+
+        <footer className="page-footer"><span>CLARA <i>·</i> WRITING INTELLIGENCE</span><span>WORDS, REIMAGINED</span></footer>
+      </div>
+    </section>
+
+    {libraryOpen && <div className="overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setLibraryOpen(false); }}><section className="dialog library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-title"><div className="dialog-header"><div><p className="eyebrow">WORKSPACE</p><h2 id="library-title">Your documents</h2></div><button className="icon-button" onClick={() => setLibraryOpen(false)} aria-label="Close"><Icon name="x"/></button></div>
+      {loadingDocs ? <div className="dialog-empty">Loading documents…</div> : documents.length ? <div className="document-list">{documents.map((doc) => <div className="document-row" key={doc.id}><button className="document-open" onClick={() => void openDocument(doc)}><strong>{doc.title}</strong><small>{doc.character_count.toLocaleString()} characters · Updated {new Date(doc.updated_at).toLocaleString()}</small></button><button className="text-button" onClick={() => void deleteDocument(doc.id)}>Delete</button></div>)}</div> : <div className="dialog-empty"><Icon name="files"/><strong>No saved documents yet.</strong><p>When you run detection or humanization, your source text is saved here automatically.</p></div>}
+      <div className="dialog-footer"><button className="button button-secondary" onClick={() => void loadDocuments()}>Refresh</button><button className="button button-primary" onClick={() => setLibraryOpen(false)}>Close</button></div></section></div>}
+  </main>;
 }
