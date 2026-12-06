@@ -34,11 +34,31 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000
 
   django:
-    name: Django configuration and Python syntax
+    name: Django checks, migrations and backend tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: clara
+          POSTGRES_USER: clara_app
+          POSTGRES_PASSWORD: ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clara_app -d clara"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: backend
+    env:
+      SECRET_KEY: ci-only-not-for-deployment
+      DEBUG: "false"
+      DATABASE_URL: postgresql://clara_app:ci-password@127.0.0.1:5432/clara
+      REDIS_URL: redis://127.0.0.1:6379/0
+      QDRANT_URL: http://127.0.0.1:6333
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,9 +70,6 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q accounts config documents processing services
       - run: python manage.py check
-        env:
-          SECRET_KEY: ci-only-not-for-deployment
-          DEBUG: "false"
-          DATABASE_URL: postgresql://clara_app:ci-password@127.0.0.1:5432/clara
-          REDIS_URL: redis://127.0.0.1:6379/0
-          QDRANT_URL: http://127.0.0.1:6333
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py migrate --noinput
+      - run: python manage.py test --verbosity 2
