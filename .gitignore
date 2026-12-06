@@ -85,3 +85,6 @@ backend_backup_phase2/
 
 # Build-generated files
 frontend/tsconfig.tsbuildinfo
+
+# Private database backups
+backups/

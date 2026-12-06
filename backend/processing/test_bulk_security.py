@@ -5,7 +5,7 @@ from accounts.models import User
 from documents.models import Document
 from processing.bulk_models import BulkBatch, BulkFile
 from processing.bulk_tasks import run_bulk_humanize
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from processing.bulk_views import clean_path
 
 
@@ -60,7 +60,7 @@ class BulkResultRetentionTests(TestCase):
             document=document, status="completed", operation="both",
             result_metadata={"detection": {"score": 0.91}},
         )
-        with patch("processing.bulk_tasks.asyncio.run", return_value=("rewritten", {"provider": "test"})):
+        with patch("processing.bulk_tasks.run_feature", new_callable=AsyncMock, return_value=("rewritten", {"provider": "test"})):
             run_bulk_humanize.run(str(item.id))
         item.refresh_from_db()
         self.assertEqual(item.result_text, "rewritten")
