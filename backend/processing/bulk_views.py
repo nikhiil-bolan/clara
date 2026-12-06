@@ -22,14 +22,14 @@ def extracted_word_count(filename, data):
     elif ext == '.docx':
         from docx import Document as DocxDocument
         doc = DocxDocument(stream)
-        text = '\\n\\n'.join(p.text for p in doc.paragraphs)
+        text = '\n\n'.join(p.text for p in doc.paragraphs)
         for table in doc.tables:
-            text += '\\n' + '\\n'.join(' | '.join(cell.text for cell in row.cells) for row in table.rows)
+            text += '\n' + '\n'.join(' | '.join(cell.text for cell in row.cells) for row in table.rows)
     elif ext == '.pdf':
         from pypdf import PdfReader
         reader = PdfReader(stream)
         if len(reader.pages) > 100: raise ValueError(f'{filename}: PDF exceeds the 100-page limit.')
-        text = '\\n\\n'.join(page.extract_text() or '' for page in reader.pages)
+        text = '\n\n'.join(page.extract_text() or '' for page in reader.pages)
         if not text.strip(): raise ValueError(f'{filename}: no selectable text found; scanned PDF OCR is not enabled.')
     elif ext == '.rtf':
         from striprtf.striprtf import rtf_to_text
