@@ -13,7 +13,7 @@ const swatches = [
 
 export default function DesignSystemPage() {
   return <main className="ds-page">
-    <header className="ds-topbar"><a className="ds-brand" href="/">CLARA<span>.</span></a><div>FOUNDATION / DESIGN SYSTEM <Badge tone="accent">VERSION 1.0</Badge></div><a className="ds-back" href="/">Back to workspace ↗</a></header>
+    <header className="ds-topbar"><a className="ds-brand" href="/">CLARA<span>.</span></a><div>FOUNDATION / DESIGN SYSTEM <Badge tone="dark">VERSION 1.0</Badge></div><a className="ds-back" href="/">Back to workspace ↗</a></header>
     <div className="ds-content">
       <div className="ds-intro"><p className="cl-eyebrow">THE CLARA DESIGN LANGUAGE</p><h1>Clarity, by <em>design.</em></h1><p>A considered visual and component foundation for one integrated writing product. Editorial warmth, precise controls and a calm workspace—built to work consistently across every CLARA tool.</p><div className="ds-principles"><span>01 / HUMAN</span><span>02 / REFINED</span><span>03 / TRUSTWORTHY</span><span>04 / ACCESSIBLE</span></div></div>
       <section className="ds-section"><SectionHeading eyebrow="01 / COLOUR SYSTEM" title="A warmer kind of clarity" description="A restrained palette with terracotta reserved for meaningful emphasis. Surface and text contrast remain clear across the interface."/><div className="ds-swatches">{swatches.map(([name, hex, token]) => <div className="ds-swatch" key={token}><div className="ds-swatch__sample" style={{ background: hex }}/><div><strong>{name}</strong><span>{hex}</span><small>{token}</small></div></div>)}</div></section>
