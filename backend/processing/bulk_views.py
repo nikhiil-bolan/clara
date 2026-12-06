@@ -38,7 +38,7 @@ def extracted_word_count(filename, data):
         raise ValueError(f'{filename}: unsupported file type.')
     if not text.strip(): raise ValueError(f'{filename}: no readable text was found.')
     if len(text) > 200000: raise ValueError(f'{filename}: extracted text exceeds the 200,000-character limit.')
-    return len(re.findall(r'\\S+', text))
+    return len(re.findall(r'\S+', text))
 
 def clean_path(value):
     value = str(value or '').replace('\\','/').strip('/')
