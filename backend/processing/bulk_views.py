@@ -163,10 +163,10 @@ def download_bulk_results(request,batch_id):
             safe=clean_path(item.relative_path)
             base=os.path.splitext(safe)[0]
             metadata = item.result_metadata or {}
-            if item.operation in ('detect', 'both'):
+            if metadata.get('detection') is not None or item.operation in ('detect', 'both'):
                 archive.writestr(base+'_report.txt', json.dumps(metadata.get('detection') or metadata, indent=2))
                 count += 1
-            if item.operation in ('humanize', 'both') and item.result_text:
+            if item.result_text and (metadata.get('humanization') is not None or item.operation in ('humanize', 'both')):
                 archive.writestr(base+'_humanized.txt', item.result_text)
                 count += 1
         if not count: return Response({'detail':'No downloadable text results are available yet.'},status=409)
