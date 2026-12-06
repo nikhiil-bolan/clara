@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api, ApiError, clearTokens, getAccessToken, saveTokens } from "../../lib/api";
 
-type User = { id?: string; email: string; display_name?: string };
+type User = { id?: string; email: string; display_name?: string; plan?: "free" | "pro" };
 type Doc = { id: string; title: string; current_text?: string; character_count?: number };
 type Job = {
   id: string; document_id: string; feature: string; status: string; input_text: string;
@@ -38,6 +38,8 @@ export default function Home() {
   const [models, setModels] = useState<any>(null);
 
   const selected = useMemo(() => FEATURES.find((item) => item.id === feature)!, [feature]);
+  const wordLimit = user?.plan === "pro" ? 5000 : 700;
+  const wordCount = useMemo(() => input.trim() ? input.trim().split(/\\s+/).length : 0, [input]);
 
   useEffect(() => {
     const stored = getAccessToken();
@@ -111,6 +113,7 @@ export default function Home() {
   async function runFeature(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!input.trim()) { setError("Add some text before starting."); return; }
+    if (wordCount > wordLimit) { setError(`Your ${user?.plan === "pro" ? "Pro" : "Free"} plan allows ${wordLimit.toLocaleString()} words per operation. This text contains ${wordCount.toLocaleString()} words.`); return; }
     setBusy(true); setError(""); setNotice(""); setJob(null);
     try {
       const document = await api<Doc>("/api/v1/documents", {
@@ -201,10 +204,10 @@ export default function Home() {
             <label className="document-title-label" htmlFor="document-title">Document name</label>
             <input id="document-title" className="document-title-input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Give your writing a name" />
             <div className="editor-divider"/>
-            <div className="editor-label-row"><label htmlFor="writing-input">02 / YOUR TEXT</label><span>UP TO 30,000 CHARACTERS</span></div>
+            <div className="editor-label-row"><label htmlFor="writing-input">02 / YOUR TEXT</label><span>UP TO {wordLimit.toLocaleString()} WORDS / OPERATION</span></div>
             <textarea id="writing-input" className="writing-area" value={input} onChange={(e) => { setInput(e.target.value); if (job) setJob(null); }} placeholder="Paste your text here, or start writing…" maxLength={30000} />
-            <div className="editor-bottom"><span>{input.length.toLocaleString()} / 30,000 characters</span><button className="clear-button" type="button" onClick={() => { setInput(""); setJob(null); setError(""); setNotice(""); }} disabled={!input}>Clear text</button></div>
-            <button type="submit" className="button button-dark run-button" disabled={busy || !input.trim()}><span>{busy ? "Starting your request…" : selected.action}</span><span className="button-arrow">↗</span></button>
+            <div className="editor-bottom"><span>{wordCount.toLocaleString()} / {wordLimit.toLocaleString()} words · {input.length.toLocaleString()} characters</span><button className="clear-button" type="button" onClick={() => { setInput(""); setJob(null); setError(""); setNotice(""); }} disabled={!input}>Clear text</button></div>
+            <button type="submit" className="button button-dark run-button" disabled={busy || !input.trim() || wordCount > wordLimit}><span>{busy ? "Starting your request…" : selected.action}</span><span className="button-arrow">↗</span></button>
             </form>
             <p className="privacy-caption"><span>◇</span> Your text is processed for this request. Review every result before using it.</p>
           </section>
