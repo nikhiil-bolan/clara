@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CLARA — Writing, with intention",
-  description: "Understand the signals in your writing. Refine the language. Keep the meaning unmistakably yours.",
+  title: "CLARA — AI Detection, Humanizer & Writing Tools",
+  description: "Understand your writing, humanize AI-assisted text and rewrite in natural language. One thoughtful workspace for better writing.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
