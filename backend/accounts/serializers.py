@@ -15,4 +15,4 @@ class RefreshSerializer(serializers.Serializer): refresh_token = serializers.Cha
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["id", "email", "display_name", "status", "created_at"]
+        fields = ["id", "email", "display_name", "status", "plan", "created_at"]
