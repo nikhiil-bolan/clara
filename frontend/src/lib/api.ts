@@ -94,10 +94,10 @@ export async function uploadFiles<T>(path: string, form: FormData): Promise<T> {
     if (getAccessToken()) headers.Authorization = `Bearer ${getAccessToken()}`;
     const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: form, cache: "no-store" });
     const raw = await response.text();
-    let data: any = null;
+    let data: unknown = null;
     try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
     if (!response.ok) {
-      const detail = data && typeof data === "object" && "detail" in data ? data.detail : null;
+      const detail = data && typeof data === "object" && "detail" in data ? (data as { detail?: unknown }).detail : null;
       throw new ApiError(typeof detail === "string" ? detail : `Upload failed (${response.status}).`, response.status);
     }
     return data as T;
