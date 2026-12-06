@@ -52,7 +52,7 @@ def guest_process(request):
     })
 
 
-@api_view(["GET", "POST"])
+# ScopedRateThrottle reads this attribute from the view before entering the handler.\nguest_process.throttle_scope = "guest_ai"\n\n@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def create_job(request):
     if request.method == "GET":
