@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-type Choice="accepted"|"rejected";\ntype GuestFeature="ai_detector"|"ai_remover"|"human_language_rewrite";
+type Choice="accepted"|"rejected";
+type GuestFeature="ai_detector"|"ai_remover"|"human_language_rewrite";
 export default function Home(){
  const [choice,setChoice]=useState<Choice|null>(null),[settings,setSettings]=useState(false),[text,setText]=useState(""),[feature,setFeature]=useState<GuestFeature>("ai_detector"),[busy,setBusy]=useState(false),[result,setResult]=useState<{output_text:string|null;result_metadata:Record<string,unknown>;notice:string}|null>(null),[error,setError]=useState("");
  const words=useMemo(()=>text.trim()?text.trim().split(/\s+/).length:0,[text]);
