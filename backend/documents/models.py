@@ -26,5 +26,5 @@ class DocumentVersion(models.Model):
     class Meta:
         db_table = "document_versions"
         constraints = [models.UniqueConstraint(fields=["document", "version_number"], name="uq_document_version_number")]
-        indexes = [models.Index(fields=["document"], name="ix_document_versions_document_id")]
+        indexes = [models.Index(fields=["document"], name="ix_docver_document_id")]
         ordering = ["version_number"]
