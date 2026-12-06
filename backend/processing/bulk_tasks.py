@@ -131,7 +131,8 @@ def run_bulk_humanize(file_id):
         item.save(update_fields=["status", "operation", "error_message"])
         output, metadata = asyncio.run(run_feature("ai_remover", source))
         item.result_text = output
-        item.result_metadata = {"humanization": metadata}
+        previous_metadata = item.result_metadata or {}
+        item.result_metadata = {**previous_metadata, "humanization": metadata}
         item.status = "completed"
         item.completed_at = timezone.now()
         item.save(update_fields=["result_text", "result_metadata", "status", "completed_at"])
