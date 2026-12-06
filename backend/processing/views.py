@@ -21,11 +21,14 @@ def count_words(value: str) -> int:
     return len(re.findall(r"\S+", value))
 
 
+class GuestAIThrottle(ScopedRateThrottle):
+    scope = "guest_ai"
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
-@throttle_classes([ScopedRateThrottle])
+@throttle_classes([GuestAIThrottle])
 def guest_process(request):
-    request.throttle_scope = "guest_ai"
     feature = request.data.get("feature")
     input_text = request.data.get("input_text")
     if feature not in {"ai_detector", "ai_remover", "human_language_rewrite"}:
