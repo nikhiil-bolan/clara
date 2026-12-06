@@ -2,7 +2,10 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import User
-from processing.bulk_models import BulkBatch
+from documents.models import Document
+from processing.bulk_models import BulkBatch, BulkFile
+from processing.bulk_tasks import run_bulk_humanize
+from unittest.mock import patch
 from processing.bulk_views import clean_path
 
 
@@ -45,3 +48,22 @@ class BulkAccessAndPathTests(TestCase):
             with self.subTest(path=path):
                 with self.assertRaises(ValueError):
                     clean_path(path)
+
+
+class BulkResultRetentionTests(TestCase):
+    def test_humanize_keeps_existing_detection_metadata(self):
+        user = User.objects.create(email="bulk-results@example.com", password_hash="unused", plan="pro")
+        batch = BulkBatch.objects.create(owner=user, action="both", total_files=1)
+        document = Document.objects.create(owner=user, title="sample.txt", original_text="source", current_text="source", character_count=6)
+        item = BulkFile.objects.create(
+            batch=batch, original_name="sample.txt", relative_path="sample.txt",
+            document=document, status="completed", operation="both",
+            result_metadata={"detection": {"score": 0.91}},
+        )
+        with patch("processing.bulk_tasks.asyncio.run", return_value=("rewritten", {"provider": "test"})):
+            run_bulk_humanize.run(str(item.id))
+        item.refresh_from_db()
+        self.assertEqual(item.result_text, "rewritten")
+        self.assertEqual(item.result_metadata["detection"], {"score": 0.91})
+        self.assertEqual(item.result_metadata["humanization"], {"provider": "test"})
+        self.assertEqual(item.status, "completed")
