@@ -11,7 +11,7 @@ class DocumentAPITests(TestCase):
         self.other_user = User.objects.create(email="other@example.com", password_hash="unused")
         self.client = APIClient()
         self.client.force_authenticate(self.owner)
-        self.collection_url = "/api/v1/documents"
+        self.collection_url = "/api/v1/documents/"
 
     def test_create_update_and_list_document_versions(self):
         created = self.client.post(
