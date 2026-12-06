@@ -60,7 +60,7 @@ export default function Home() {
 
   const loadDocuments = useCallback(async () => {
     setLoadingDocs(true);
-    try { const result = await api<{ items: ClaraDocument[]; total: number }>("/api/v1/documents?limit=100&offset=0"); setDocuments(result.items); }
+    try { const result = await api<{ items: ClaraDocument[]; total: number }>("/api/v1/documents/?limit=100&offset=0"); setDocuments(result.items); }
     catch (error) { setNotice(error instanceof Error ? error.message : "Could not load documents."); }
     finally { setLoadingDocs(false); }
   }, []);
@@ -131,7 +131,7 @@ export default function Home() {
       if (documentId) {
         await api(`/api/v1/documents/${documentId}`, { method: "PATCH", body: { title: documentName.trim() || "Untitled document", content: text } });
       } else {
-        const created = await api<ClaraDocument>("/api/v1/documents", { method: "POST", body: { title: documentName.trim() || "Untitled document", content: text } });
+        const created = await api<ClaraDocument>("/api/v1/documents/", { method: "POST", body: { title: documentName.trim() || "Untitled document", content: text } });
         documentId = created.id; setActiveDocumentId(created.id);
       }
       const createdJob = await api<ProcessingJob>("/api/v1/processing/jobs", { method: "POST", body: { feature: operation === "detect" ? "ai_detector" : operation === "humanize" ? "ai_remover" : "human_language_rewrite", document_id: documentId, input_text: text } });
