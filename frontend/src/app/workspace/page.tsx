@@ -211,7 +211,7 @@ export default function Home() {
 
         <div className="mode-switch" role="tablist" aria-label="Workspace mode">
           <button type="button" role="tab" aria-selected={mode === "single"} className={mode === "single" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("single")}><Icon name="file-text"/><span><strong>Single document</strong><small>Work with one piece of writing</small></span></button>
-          <button type="button" role="tab" aria-selected={mode === "bulk"} className={mode === "bulk" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("bulk")}><Icon name="folders"/><span><strong>Bulk processing</strong><small>Review a collection of files</small></span><span className="mode-new">BULK</span></button>
+          <button type="button" role="tab" aria-selected={mode === "bulk"} className={mode === "bulk" ? "mode-tab active" : "mode-tab"} disabled={user?.plan !== "pro"} onClick={() => { if (user?.plan === "pro") setMode("bulk"); }}><Icon name="folders"/><span><strong>Bulk processing</strong><small>Review a collection of files</small></span><span className="mode-new">{user?.plan === "pro" ? "PRO" : "PRO ONLY"}</span></button>
         </div>
 
         {mode === "single" ? <section className="single-workspace">
@@ -246,7 +246,7 @@ export default function Home() {
                 <input ref={folderInputRef} type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as InputHTMLAttributes<HTMLInputElement>)} onChange={addFiles}/>
                 <span className="upload-spec">TXT · DOCX · PDF · RTF · MD · ZIP</span>
               </div>
-              <div className="bulk-limits"><span><Icon name="file-check"/> Up to {MAX_FILES} files</span><span><Icon name="hard-drive"/> 25 MB per file</span><span><Icon name="database"/> 200 MB per batch</span></div>
+              <div className="bulk-limits"><span><Icon name="file-check"/> Up to {MAX_FILES} files</span><span><Icon name="hard-drive"/> 25 MB per file</span><span><Icon name="database"/> 5,000 combined extracted words</span></div>
               {files.length > 0 && <div className="selected-files"><div className="selected-files-heading"><div><strong>{fileStats.count} selected {fileStats.count === 1 ? "file" : "files"}</strong><small>{(fileStats.bytes / (1024 * 1024)).toFixed(1)} MB total</small></div><button className="text-button" type="button" onClick={() => setFiles([])}>Remove all</button></div><div className="file-list">{files.map(({ file, path }, index) => <div className="file-row" key={`${path}:${file.lastModified}:${index}`}><Icon name="file-text"/><span><strong>{path}</strong><small>{(file.size / 1024).toFixed(0)} KB</small></span><button className="icon-button" type="button" aria-label={`Remove ${path}`} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><Icon name="x"/></button></div>)}</div></div>}
               {bulkErrors && <div className="bulk-warning" role="alert">{fileStats.count > MAX_FILES ? `The batch exceeds the ${MAX_FILES}-file limit. ` : ""}{fileStats.bytes > MAX_TOTAL_BYTES ? "The batch exceeds 200 MB. " : ""}{fileStats.unsupported.length ? `${fileStats.unsupported.length} unsupported file(s). ` : ""}{fileStats.oversized.length ? `${fileStats.oversized.length} file(s) exceed 25 MB. ` : ""}Remove or replace the affected files to continue.</div>}
             </section>
@@ -258,7 +258,7 @@ export default function Home() {
               </div>
               <div className="bulk-privacy"><Icon name="info"/><p>Files are uploaded to your authenticated CLARA workspace. Each file receives its own status and result. Scanned PDFs without selectable text will be reported as unsupported until OCR is added.</p></div>
               <button className="button button-primary bulk-start" type="button" disabled={!files.length || bulkErrors || bulkBusy} onClick={() => void startBulkProcessing()}>{bulkBusy ? "Uploading and queueing…" : "Upload and start processing"}<Icon name="arrow-right"/></button>
-              <p className="bulk-smallprint">Maximum 100 files, 25 MB each and 200 MB total per batch.</p>
+              <p className="bulk-smallprint">Pro only · 5,000 combined extracted words per batch. File-size safeguards also apply. The server checks extracted text before queueing.</p>
               {notice && <p className="inline-notice" role="alert">{notice}</p>}
             </aside>
           </div>
