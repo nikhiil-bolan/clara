@@ -41,7 +41,7 @@ def extracted_word_count(filename, data):
     return len(re.findall(r'\S+', text))
 
 def clean_path(value):
-    raw = str(value or '').replace('\\\\', '/')
+    raw = str(value or '').replace('\\', '/')
     if raw.startswith('/') or re.match(r'^[A-Za-z]:', raw):
         raise ValueError('Absolute file paths are not permitted.')
     parts = [p for p in raw.split('/') if p not in ('', '.')]
