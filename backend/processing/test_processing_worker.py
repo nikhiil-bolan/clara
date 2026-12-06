@@ -57,14 +57,14 @@ class ProcessingWorkerTests(TestCase):
         run_feature.assert_not_awaited()
 
     @patch("processing.tasks.run_feature", new_callable=AsyncMock)
-    def test_missing_claude_configuration_marks_job_failed_without_leaking_details(self, run_feature):
-        run_feature.side_effect = ModelNotConfigured("secret configuration detail")
+    def test_missing_claude_configuration_marks_job_failed_with_clear_error(self, run_feature):
+        run_feature.side_effect = ModelNotConfigured("Claude API is not configured.")
 
         from processing.tasks import run_processing_job
         run_processing_job.run(str(self.job.id))
 
         self.job.refresh_from_db()
         self.assertEqual(self.job.status, "failed")
-        self.assertIn("secret configuration detail", self.job.error_message)
+        self.assertEqual(self.job.error_message, "Claude API is not configured.")
         self.assertIsNone(self.job.output_text)
         self.assertIsNotNone(self.job.completed_at)
