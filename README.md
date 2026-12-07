@@ -4,6 +4,7 @@ CLARA is a writing-intelligence product with three workflows:
 1. **AI Detector** — cautious language-pattern assessment, never proof of authorship.
 2. **AI Remover / Humanizer** — revise clarity and natural flow while preserving meaning.
 3. **Rewrite in Human Language** — rewrite supplied text in clear, natural language.
+4. **Vocabulary Enhancement** — improve precision and word choice while preserving meaning and technical terms.
 
 ## Product and infrastructure decisions
 
@@ -55,3 +56,7 @@ Detailed Windows commands will be provided once the repository implementation an
 ## Security
 
 Never commit `.env`, Anthropic keys, database passwords, refresh tokens, private certificates or production credentials. Rotate any credential that has ever been committed or shared. Production deployment must use a secret manager, HTTPS, secure cookies/token handling, restrictive CORS and explicit upload limits.
+
+## Billing integration
+
+CLARA includes a provider-backed subscription foundation and Paddle checkout/portal/webhook endpoints. Start in Paddle sandbox. Configure `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_PRO_MONTHLY`, and optionally `PADDLE_PRICE_PRO_ANNUAL` in the server-side project-root `.env`. Configure the Paddle webhook destination as `/api/v1/auth/billing/paddle/webhook` and subscribe to `subscription.created`, `subscription.updated`, and relevant cancellation/status events. Do not enable live checkout until Paddle approves the merchant account, product prices, checkout domain and webhook endpoint. The application does not invent prices; Paddle displays the configured price during hosted checkout.
