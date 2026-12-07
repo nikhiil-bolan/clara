@@ -30,8 +30,9 @@ The Django migration must preserve the existing PostgreSQL data. Do not drop vol
 | Guest | 250 words |
 | Free signed-in | 700 words |
 | Pro | 5,000 words |
+| Plus | Higher than Pro; exact limit configurable and not enabled until approved |
 
-Detection and humanization are separate operations. These are per-operation limits, not daily or monthly quotas. Pro bulk processing has a combined maximum of 5,000 extracted words across the batch. Pro pricing is not finalized. Over-limit inputs must be rejected clearly, never silently truncated.
+Detection and humanization are separate operations. These are per-operation limits, not daily or monthly quotas. Pro bulk processing has a combined maximum of 5,000 extracted words across the batch. Pro pricing is not finalized. Plus is a planned higher tier; its per-operation and bulk limits must be explicitly approved before it can be enabled. The backend defaults Plus limits to zero (disabled), and checkout refuses Plus until both limits exceed Pro and a Plus Paddle price is configured. Over-limit inputs must be rejected clearly, never silently truncated.
 
 ## Repository layout
 
@@ -59,4 +60,4 @@ Never commit `.env`, Anthropic keys, database passwords, refresh tokens, private
 
 ## Billing integration
 
-CLARA includes a provider-backed subscription foundation and Paddle checkout/portal/webhook endpoints. Start in Paddle sandbox. Configure `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_PRO_MONTHLY`, and optionally `PADDLE_PRICE_PRO_ANNUAL` in the server-side project-root `.env`. Configure the Paddle webhook destination as `/api/v1/auth/billing/paddle/webhook` and subscribe to `subscription.created`, `subscription.updated`, and relevant cancellation/status events. Do not enable live checkout until Paddle approves the merchant account, product prices, checkout domain and webhook endpoint. The application does not invent prices; Paddle displays the configured price during hosted checkout.
+CLARA includes a provider-backed subscription foundation and Paddle checkout/portal/webhook endpoints. Start in Paddle sandbox. Configure `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_PRO_MONTHLY`, and optionally `PADDLE_PRICE_PRO_ANNUAL`. For Plus, only after approving higher limits, configure `CLARA_PLUS_WORD_LIMIT`, `CLARA_PLUS_BULK_WORD_LIMIT`, `PADDLE_PRICE_PLUS_MONTHLY`, and/or `PADDLE_PRICE_PLUS_ANNUAL` in the server-side project-root `.env`. Configure the Paddle webhook destination as `/api/v1/auth/billing/paddle/webhook` and subscribe to `subscription.created`, `subscription.updated`, and relevant cancellation/status events. Do not enable live checkout until Paddle approves the merchant account, product prices, checkout domain and webhook endpoint. The application does not invent prices; Paddle displays the configured price during hosted checkout.
