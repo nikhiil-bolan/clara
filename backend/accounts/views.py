@@ -14,6 +14,8 @@ from .security import hash_password, verify_password, create_access_token, creat
 
 class LoginThrottle(ScopedRateThrottle): scope = "auth_login"
 class RegisterThrottle(ScopedRateThrottle): scope = "auth_register"
+class RefreshThrottle(ScopedRateThrottle): scope = "auth_refresh"
+class LogoutThrottle(ScopedRateThrottle): scope = "auth_logout"
 
 class Conflict(APIException): status_code = 409; default_detail = "An account with this email already exists"
 def issue_tokens(user):
@@ -45,6 +47,7 @@ def login(request):
 def me(request): return Response(UserSerializer(request.user).data)
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([RefreshThrottle])
 def refresh(request):
     serializer = RefreshSerializer(data=request.data); serializer.is_valid(raise_exception=True)
     now = timezone.now(); token_hash = hash_refresh_token(serializer.validated_data["refresh_token"])
@@ -58,6 +61,7 @@ def refresh(request):
     return Response(result)
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([LogoutThrottle])
 def logout(request):
     serializer = RefreshSerializer(data=request.data); serializer.is_valid(raise_exception=True)
     AuthSession.objects.filter(refresh_token_hash=hash_refresh_token(serializer.validated_data["refresh_token"]), revoked_at__isnull=True).update(revoked_at=timezone.now())
