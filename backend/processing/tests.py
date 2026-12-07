@@ -148,6 +148,7 @@ class SemanticReviewerTests(SimpleTestCase):
         self.assertTrue(result["review_required"])
 
 from documents.models import Document
+from processing.models import ProcessingJob
 
 class ProcessingAccessAndLimitsTests(TestCase):
     def setUp(self):
