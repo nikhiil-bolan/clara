@@ -214,6 +214,7 @@ def get_bulk_batch(request,batch_id):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkRetryThrottle])
 def humanize_bulk_files(request,batch_id):
     if request.user.plan != 'pro': return Response({'detail':'Bulk processing requires an active Pro plan.'},status=403)
     batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
