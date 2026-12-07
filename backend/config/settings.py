@@ -17,7 +17,7 @@ if DJANGO_ENV == "production":
         raise ImproperlyConfigured("A unique SECRET_KEY must be configured in production.")
     if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:
         raise ImproperlyConfigured("ALLOWED_HOSTS must contain explicit production hostnames.")
-    if any("localhost" in origin or "127.0.0.1" in origin for origin in [x.strip() for x in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if x.strip()]):
+    if any(origin == "*" or "localhost" in origin or "127.0.0.1" in origin for origin in [x.strip() for x in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if x.strip()]):
         raise ImproperlyConfigured("CORS_ALLOWED_ORIGINS must contain only production frontend origins.")
 INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth", "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "corsheaders", "rest_framework", "accounts", "documents", "processing"]
 MIDDLEWARE = ["django.middleware.security.SecurityMiddleware", "corsheaders.middleware.CorsMiddleware", "django.contrib.sessions.middleware.SessionMiddleware", "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware", "django.contrib.messages.middleware.MessageMiddleware", "django.middleware.clickjacking.XFrameOptionsMiddleware"]
@@ -52,6 +52,12 @@ CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY")
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL")
 CLAUDE_TIMEOUT_SECONDS = float(os.getenv("CLAUDE_TIMEOUT_SECONDS", "180"))
 CLAUDE_MAX_TOKENS = int(os.getenv("CLAUDE_MAX_TOKENS", "8192"))
+if DJANGO_ENV == "production":
+    required_runtime_settings = ("DATABASE_URL", "REDIS_URL", "CLARA_CACHE_URL", "CLAUDE_API_KEY", "CLAUDE_MODEL")
+    missing_runtime_settings = [name for name in required_runtime_settings if not os.getenv(name)]
+    if missing_runtime_settings:
+        from django.core.exceptions import ImproperlyConfigured
+        raise ImproperlyConfigured("Missing production settings: " + ", ".join(missing_runtime_settings))
 CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_TRACK_STARTED = True
