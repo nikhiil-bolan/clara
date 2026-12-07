@@ -55,3 +55,37 @@ class VocabularyAndQualityTests(SimpleTestCase):
         self.assertEqual(metadata["confidence"], "low")
         self.assertEqual(metadata["score_type"], "uncalibrated_heuristic_estimate")
 
+
+from accounts.models import User
+from processing.bulk_models import BulkBatch, BulkFile
+from rest_framework.test import APIClient
+from unittest.mock import patch
+
+class BulkRetryEndpointTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create(email="bulk-owner@example.com", password_hash="unused", plan="pro")
+        self.other = User.objects.create(email="bulk-other@example.com", password_hash="unused", plan="pro")
+        self.batch = BulkBatch.objects.create(owner=self.owner, action="detect", total_files=1)
+        self.item = BulkFile.objects.create(batch=self.batch, original_name="essay.txt", relative_path="essay.txt", status="failed", operation="detect", retry_count=0)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.owner)
+
+    @patch("processing.bulk_views.run_bulk_file.delay")
+    def test_owner_can_retry_failed_file_and_retry_count_increments(self, enqueue):
+        response = self.client.post(f"/api/v1/bulk/jobs/{self.batch.id}/files/{self.item.id}/retry")
+        self.assertEqual(response.status_code, 202)
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.status, "queued")
+        self.assertEqual(self.item.retry_count, 1)
+        enqueue.assert_called_once()
+
+    def test_other_user_cannot_retry_file(self):
+        self.client.force_authenticate(user=self.other)
+        response = self.client.post(f"/api/v1/bulk/jobs/{self.batch.id}/files/{self.item.id}/retry")
+        self.assertEqual(response.status_code, 404)
+
+    def test_retry_limit_is_enforced(self):
+        self.item.retry_count = 3
+        self.item.save(update_fields=["retry_count"])
+        response = self.client.post(f"/api/v1/bulk/jobs/{self.batch.id}/files/{self.item.id}/retry")
+        self.assertEqual(response.status_code, 429)
