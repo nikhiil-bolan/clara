@@ -101,3 +101,33 @@ class PaddleWebhookTests(TestCase):
         client = APIClient()
         response = client.generic("POST", "/api/v1/auth/billing/paddle/webhook", b"{}", content_type="application/json", HTTP_PADDLE_SIGNATURE="ts=1;h1=invalid")
         self.assertEqual(response.status_code, 401)
+
+from unittest.mock import patch
+
+class PaddleCheckoutTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(email="checkout@example.com", password_hash="unused", plan="free")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
+    @patch("accounts.views.paddle_request")
+    def test_monthly_checkout_returns_trusted_paddle_url(self, request):
+        request.return_value = {"data": {"checkout": {"url": "https://checkout.paddle.com/checkout/test"}}}
+        response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["checkout_url"], "https://checkout.paddle.com/checkout/test")
+        request.assert_called_once()
+
+    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
+    @patch("accounts.views.paddle_request")
+    def test_checkout_rejects_untrusted_redirect_hosts(self, request):
+        request.return_value = {"data": {"checkout": {"url": "https://attacker.example/checkout"}}}
+        response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly"}, format="json")
+        self.assertEqual(response.status_code, 502)
+
+    def test_pro_user_cannot_create_duplicate_checkout(self):
+        self.user.plan = "pro"
+        self.user.save(update_fields=["plan"])
+        response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly"}, format="json")
+        self.assertEqual(response.status_code, 409)
