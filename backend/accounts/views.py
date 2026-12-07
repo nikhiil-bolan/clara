@@ -105,11 +105,12 @@ def plan_catalog(request):
     plus_bulk_limit = settings.CLARA_PLUS_BULK_WORD_LIMIT
     plus_monthly = bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PLUS_MONTHLY and plus_limit > 5000 and plus_bulk_limit > 5000)
     plus_annual = bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PLUS_ANNUAL and plus_limit > 5000 and plus_bulk_limit > 5000)
+    plus_entitlements_ready = plus_limit > 5000 and plus_bulk_limit > 5000
     return Response({
         "plans": [
             {"id": "free", "name": "Free", "words_per_operation": 700, "bulk_processing": False, "price": None, "currency": None, "available": True},
             {"id": "pro", "name": "Pro", "words_per_operation": 5000, "bulk_processing": True, "bulk_word_limit": 5000, "price": None, "currency": None, "available": True},
-            {"id": "plus", "name": "Plus", "words_per_operation": plus_limit or None, "bulk_processing": bool(plus_bulk_limit), "bulk_word_limit": plus_bulk_limit or None, "price": None, "currency": None, "available": plus_monthly or plus_annual, "monthly_enabled": plus_monthly, "annual_enabled": plus_annual},
+            {"id": "plus", "name": "Plus", "words_per_operation": plus_limit if plus_entitlements_ready else None, "bulk_processing": plus_entitlements_ready, "bulk_word_limit": plus_bulk_limit if plus_entitlements_ready else None, "price": None, "currency": None, "available": plus_monthly or plus_annual, "monthly_enabled": plus_monthly, "annual_enabled": plus_annual},
         ],
         "billing_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and (settings.PADDLE_PRICE_PRO_MONTHLY or settings.PADDLE_PRICE_PRO_ANNUAL)),
         "monthly_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PRO_MONTHLY),
