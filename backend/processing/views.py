@@ -24,6 +24,9 @@ def count_words(value: str) -> int:
 class GuestAIThrottle(ScopedRateThrottle):
     scope = "guest_ai"
 
+class AuthenticatedProcessingThrottle(ScopedRateThrottle):
+    scope = "authenticated_processing"
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -56,10 +59,12 @@ def guest_process(request):
 
 
 # ScopedRateThrottle reads this attribute from the view before entering the handler.
+create_job.throttle_scope = "authenticated_processing"
 guest_process.throttle_scope = "guest_ai"
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
+@throttle_classes([AuthenticatedProcessingThrottle])
 def create_job(request):
     if request.method == "GET":
         qs = ProcessingJob.objects.filter(document__owner=request.user)
