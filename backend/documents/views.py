@@ -52,3 +52,20 @@ def document_versions(request, document_id):
 def document_version_detail(request, document_id, version_number):
     doc=owned_document(request.user,document_id); version=get_object_or_404(DocumentVersion,document=doc,version_number=version_number)
     return Response(DocumentVersionSerializer(version).data)
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def restore_document_version(request, document_id, version_number):
+    with transaction.atomic():
+        doc = Document.objects.select_for_update().filter(id=document_id, owner=request.user).first()
+        if doc is None:
+            return Response({"detail": "Document not found"}, status=404)
+        version = get_object_or_404(DocumentVersion, document=doc, version_number=version_number)
+        if doc.title == version.title and (doc.current_text or "") == version.content:
+            return Response({"detail": "This version is already the current document."}, status=409)
+        doc.title = version.title
+        doc.current_text = version.content
+        doc.character_count = len(version.content)
+        doc.save(update_fields=["title", "current_text", "character_count", "updated_at"])
+        snapshot(doc)
+    return Response(DocumentSerializer(doc).data)
