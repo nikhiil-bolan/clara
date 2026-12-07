@@ -52,6 +52,10 @@ This checklist separates automated repository checks from environment-dependent 
 - [ ] Verify Settings remains reachable from the mobile workspace header at phone widths.
 - [ ] Open Upgrade your plan from Settings and verify the current plan, usage, Pro billing intervals and disabled states are accurate.
 - [ ] Confirm Plus is described as a higher planned tier without granting Plus access or advertising unapproved limits/prices.
+- [ ] Verify Plus remains unavailable when either approved higher limit or the corresponding Paddle price ID is missing.
+- [ ] Verify Plus monthly and annual checkout use only their matching configured Paddle price IDs.
+- [ ] Verify signed Paddle subscription events grant the plan mapped to the actual configured purchased price, not client-supplied plan metadata.
+- [ ] Verify a Plus subscription grants the configured Plus per-operation and bulk limits, and cancellation returns the account to its highest remaining active paid plan.
 - [ ] Confirm Pro and Plus public pricing copy clearly states that paid checkout is not yet available until commercial and Paddle configuration is approved.
 
 Before checkout testing, configure the Paddle sandbox API key, webhook secret, approved monthly/annual price IDs, default checkout URL, and any approved custom checkout host. Never use live credentials for acceptance tests.
