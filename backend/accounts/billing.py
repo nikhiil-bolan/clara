@@ -81,9 +81,10 @@ def process_paddle_event(event):
         user_id = str(existing.user_id)
     if not user_id:
         customer_id = data.get("customer_id")
-        existing = Subscription.objects.filter(provider="paddle", provider_customer_id=customer_id).first()
-        if existing:
-            user_id = str(existing.user_id)
+        if customer_id:
+            existing = Subscription.objects.filter(provider="paddle", provider_customer_id=customer_id).first()
+            if existing:
+                user_id = str(existing.user_id)
     if not user_id:
         raise ValueError("Paddle subscription event did not identify a CLARA account.")
     from .models import User
