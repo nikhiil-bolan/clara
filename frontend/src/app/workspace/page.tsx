@@ -302,7 +302,7 @@ export default function Home() {
     </aside>
 
     <section className="main-column">
-      <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><Icon name="chevron-right"/><strong>{mode === "single" ? "AI workspace" : "Bulk processing"}</strong></div><div className="topbar-actions"><span className="connection-state"><i/>Signed in</span><span className="avatar-button" aria-label={`Signed in as ${user.email}`} title={user.email}>{(user.display_name || user.email).slice(0,1).toUpperCase()}</span></div></header>
+      <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><Icon name="chevron-right"/><strong>{mode === "single" ? "AI workspace" : "Bulk processing"}</strong></div><div className="topbar-actions"><button className="mobile-library-trigger" type="button" onClick={() => setLibraryOpen(true)}>Documents</button><button className="mobile-signout-trigger" type="button" onClick={() => void signOut()}>Sign out</button><span className="connection-state"><i/>Signed in</span><span className="avatar-button" aria-label={`Signed in as ${user.email}`} title={user.email}>{(user.display_name || user.email).slice(0,1).toUpperCase()}</span></div></header>
       <div className="page-content unified-content">
         <section className="workspace-overview" aria-label="Workspace overview">
           <div className="overview-copy"><p className="eyebrow">YOUR PRIVATE WRITING STUDIO</p><h1>Good writing starts with <span>clarity.</span></h1><p>Choose a tool, work with your text, and keep every result organised in one place.</p></div>
