@@ -1,4 +1,5 @@
 import io, json, os, zipfile, stat, re
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.http import HttpResponse
 from django.db import transaction
@@ -145,12 +146,15 @@ def collect_uploads(request):
 def create_bulk_batch(request):
     action=request.data.get('action','detect')
     if action not in ('detect','humanize','both'): return Response({'detail':'Action must be detect, humanize or both.'},status=400)
-    if request.user.plan != 'pro': return Response({'detail':'Bulk processing is available on the Pro plan only.'},status=403)
+    if request.user.plan not in {'pro', 'plus'}: return Response({'detail':'Bulk processing requires a paid plan.'},status=403)
     try:
         entries=collect_uploads(request)
         total_words=sum(extracted_word_count(path, data) for path, data in entries)
-        if total_words > 5000:
-            return Response({'detail':f'This Pro bulk batch allows up to 5,000 combined extracted words. Your files contain {total_words:,} words. Nothing was queued.'},status=400)
+        bulk_limit = settings.CLARA_PLUS_BULK_WORD_LIMIT if request.user.plan == 'plus' else 5000
+        if bulk_limit <= 0:
+            return Response({'detail':'Bulk processing is not configured for this plan.'},status=503)
+        if total_words > bulk_limit:
+            return Response({'detail':f'This {request.user.plan.title()} bulk batch allows up to {bulk_limit:,} combined extracted words. Your files contain {total_words:,} words. Nothing was queued.'},status=400)
     except (ValueError, OSError) as exc: return Response({'detail':str(exc)},status=400)
     with transaction.atomic():
         batch=BulkBatch.objects.create(owner=request.user,action=action,total_files=len(entries),status='queued')
@@ -176,8 +180,8 @@ def create_bulk_batch(request):
 @permission_classes([IsAuthenticated])
 @throttle_classes([BulkRetryThrottle])
 def retry_bulk_file(request, batch_id, file_id):
-    if request.user.plan != 'pro':
-        return Response({'detail': 'Bulk retries require an active Pro plan.'}, status=403)
+    if request.user.plan not in {'pro', 'plus'}:
+        return Response({'detail': 'Bulk retries require an active paid plan.'}, status=403)
     with transaction.atomic():
         batch = BulkBatch.objects.select_for_update().filter(pk=batch_id, owner=request.user).first()
         if batch is None:
