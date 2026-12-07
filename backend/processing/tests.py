@@ -243,6 +243,23 @@ class PlusEntitlementTests(TestCase):
         self.assertEqual(response.status_code, 202)
         enqueue.assert_called_once_with(str(item.id))
 
+    @patch("processing.bulk_views.run_bulk_file.delay")
+    def test_pro_retry_cannot_bypass_current_bulk_word_limit(self, enqueue):
+        self.user.plan = "pro"
+        self.user.save(update_fields=["plan"])
+        document = Document.objects.create(
+            owner=self.user, title="Oversized retry", original_text="word " * 5001,
+            current_text="word " * 5001, character_count=25005,
+        )
+        batch = BulkBatch.objects.create(owner=self.user, action="detect", total_files=1, status="failed")
+        item = BulkFile.objects.create(
+            batch=batch, original_name="essay.txt", relative_path="essay.txt",
+            status="failed", operation="detect", document=document,
+        )
+        response = self.client.post(f"/api/v1/bulk/jobs/{batch.id}/files/{item.id}/retry")
+        self.assertEqual(response.status_code, 400)
+        enqueue.assert_not_called()
+
     @override_settings(CLARA_PLUS_BULK_WORD_LIMIT=5000)
     def test_plus_bulk_humanize_fails_closed_without_higher_limit(self):
         batch = BulkBatch.objects.create(owner=self.user, action="detect", total_files=1, status="completed")
