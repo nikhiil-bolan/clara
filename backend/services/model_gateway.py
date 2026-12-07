@@ -147,3 +147,32 @@ or polished language alone. The two numeric values should sum to 1."""
         raise ModelGatewayError("Claude detector scores failed consistency validation.")
     data["model_version"] = settings.CLAUDE_MODEL
     return data
+
+async def evaluate_preservation(source: str, output: str) -> dict[str, Any]:
+    """Second-pass semantic/factual review; advisory only, not proof."""
+    prompt = """You are CLARA's conservative quality reviewer. Compare SOURCE and REVISED TEXT.
+Check whether the revised text preserves meaning, factual claims, named entities, numbers, dates,
+units, negations, conditions, scope and certainty. Do not reward style.
+Return exactly one JSON object:
+{\"meaning_status\":\"preserved\"|\"possible_change\"|\"uncertain\",
+ \"factual_status\":\"consistent\"|\"possible_change\"|\"uncertain\",
+ \"review_required\":true|false, \"changed_facts\":[\"brief specific item\"], \"notes\":\"brief explanation\"}
+Set review_required true if an important detail may have changed or cannot be verified.
+Do not invent discrepancies. This is an automated advisory review, not a guarantee."""
+    raw = await claude_message(system_prompt=prompt, user_text="SOURCE:\\n" + source + "\\n\\nREVISED TEXT:\\n" + output, temperature=0, max_tokens=900)
+    try:
+        cleaned = raw.strip()
+        if cleaned.startswith("```"): cleaned = cleaned.split("\\n", 1)[-1].rsplit("```", 1)[0].strip()
+        data = json.loads(cleaned)
+    except (ValueError, TypeError) as exc:
+        raise ModelGatewayError("Semantic review returned invalid structured data.") from exc
+    if data.get("meaning_status") not in {"preserved", "possible_change", "uncertain"}:
+        raise ModelGatewayError("Semantic review returned an invalid meaning status.")
+    if data.get("factual_status") not in {"consistent", "possible_change", "uncertain"}:
+        raise ModelGatewayError("Semantic review returned an invalid factual status.")
+    changed = data.get("changed_facts", [])
+    if not isinstance(changed, list) or any(not isinstance(x, str) for x in changed):
+        raise ModelGatewayError("Semantic review returned invalid change details.")
+    return {"meaning_status": data["meaning_status"], "factual_status": data["factual_status"],
+            "review_required": bool(data.get("review_required", True)), "changed_facts": changed[:8],
+            "notes": str(data.get("notes", ""))[:1000], "method": "second_pass_claude_review", "is_calibrated": False}
