@@ -133,6 +133,9 @@ or polished language alone. The two numeric values should sum to 1."""
         raise ModelGatewayError("Claude detector response was not valid JSON.") from exc
 
     label = data.get("label")
+    confidence = data.get("confidence", "low")
+    if confidence not in {"low", "medium", "high"}:
+        raise ModelGatewayError("Claude detector returned an invalid confidence level.")
     ai = data.get("ai_probability")
     human = data.get("human_probability")
     if label not in {"ai", "human", "mixed", "uncertain"}:
@@ -159,7 +162,9 @@ Return exactly one JSON object:
  \"review_required\":true|false, \"changed_facts\":[\"brief specific item\"], \"notes\":\"brief explanation\"}
 Set review_required true if an important detail may have changed or cannot be verified.
 Do not invent discrepancies. This is an automated advisory review, not a guarantee."""
-    raw = await claude_message(system_prompt=prompt, user_text="SOURCE:\\n" + source + "\\n\\nREVISED TEXT:\\n" + output, temperature=0, max_tokens=900)
+    partial = len(source) > 40000 or len(output) > 40000
+    review_input = "SOURCE:\\n" + source[:40000] + "\\n\\nREVISED TEXT:\\n" + output[:40000]
+    raw = await claude_message(system_prompt=prompt, user_text=review_input, temperature=0, max_tokens=900)
     try:
         cleaned = raw.strip()
         if cleaned.startswith("```"): cleaned = cleaned.split("\\n", 1)[-1].rsplit("```", 1)[0].strip()
@@ -175,4 +180,4 @@ Do not invent discrepancies. This is an automated advisory review, not a guarant
         raise ModelGatewayError("Semantic review returned invalid change details.")
     return {"meaning_status": data["meaning_status"], "factual_status": data["factual_status"],
             "review_required": bool(data.get("review_required", True)), "changed_facts": changed[:8],
-            "notes": str(data.get("notes", ""))[:1000], "method": "second_pass_claude_review", "is_calibrated": False}
+            "notes": str(data.get("notes", ""))[:1000], "method": "second_pass_claude_review", "is_calibrated": False, "coverage": "partial" if partial else "full", "review_required": bool(data.get("review_required", True)) or partial}
