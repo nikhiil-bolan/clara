@@ -75,7 +75,7 @@ def usage_summary(request):
     bulk_files = BulkFile.objects.filter(batch__owner=request.user, created_at__gte=start, status="completed")
     operations = jobs.count() + bulk_files.count()
     words = sum(len((job.input_text or "").split()) for job in jobs.only("input_text").iterator())
-    words += sum(len((item.document.current_text or "").split()) for item in bulk_files.select_related("document").only("document__current_text").iterator() if item.document_id)
+    words += sum(len((item.document.current_text or "").split()) for item in bulk_files.select_related("document").iterator() if item.document_id)
     plan = request.user.plan if request.user.plan in {"free", "pro"} else "free"
     allowance = {"free": 700, "pro": 5000}[plan]
     return Response({
