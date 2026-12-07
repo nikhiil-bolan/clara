@@ -12,9 +12,9 @@ from qdrant_client import QdrantClient
 def system_info(request):
     return Response({
         "application": "CLARA",
-        "environment": "development" if settings.DEBUG else "production",
+        "environment": settings.DJANGO_ENV,
         "ai_inference": "claude_api" if settings.CLAUDE_API_KEY and settings.CLAUDE_MODEL else "not_configured",
-        "features": ["ai_detector", "ai_remover", "human_language_rewrite"],
+        "features": ["ai_detector", "ai_remover", "human_language_rewrite", "vocabulary_enhance"],
     })
 
 
