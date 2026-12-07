@@ -46,7 +46,13 @@ This checklist separates automated repository checks from environment-dependent 
 - [ ] Confirm preservation-review warnings appear when protected details are missing.
 - [ ] Confirm the feature works for Guest, Free and Pro limits.
 
-## 4. Account and subscriptions
+## 4. Account, settings and subscriptions
+
+- [ ] Open Settings from the bottom-left workspace sidebar and verify account, plan, usage, privacy and workspace information.
+- [ ] Verify Settings remains reachable from the mobile workspace header at phone widths.
+- [ ] Open Upgrade your plan from Settings and verify the current plan, usage, Pro billing intervals and disabled states are accurate.
+- [ ] Confirm Plus is described as a higher planned tier without granting Plus access or advertising unapproved limits/prices.
+- [ ] Confirm Pro and Plus public pricing copy clearly states that paid checkout is not yet available until commercial and Paddle configuration is approved.
 
 Before checkout testing, configure the Paddle sandbox API key, webhook secret, approved monthly/annual price IDs, default checkout URL, and any approved custom checkout host. Never use live credentials for acceptance tests.
 
