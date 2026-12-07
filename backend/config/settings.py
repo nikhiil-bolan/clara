@@ -10,7 +10,14 @@ if os.getenv("DJANGO_ENV", "development").lower() == "production" and SECRET_KEY
     from django.core.exceptions import ImproperlyConfigured
     raise ImproperlyConfigured("SECRET_KEY must be configured in production.")
 DEBUG = os.getenv("DEBUG", "false").lower() == "true"
+DJANGO_ENV = os.getenv("DJANGO_ENV", "development").lower()
 ALLOWED_HOSTS = [x.strip() for x in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if x.strip()]
+if DJANGO_ENV == "production" and DEBUG:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("DEBUG must be false in production.")
+if DJANGO_ENV == "production" and not ALLOWED_HOSTS:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("ALLOWED_HOSTS must contain the production hostnames.")
 INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth", "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "corsheaders", "rest_framework", "accounts", "documents", "processing"]
 MIDDLEWARE = ["django.middleware.security.SecurityMiddleware", "corsheaders.middleware.CorsMiddleware", "django.contrib.sessions.middleware.SessionMiddleware", "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware", "django.contrib.messages.middleware.MessageMiddleware", "django.middleware.clickjacking.XFrameOptionsMiddleware"]
 ROOT_URLCONF = "config.urls"
@@ -59,7 +66,6 @@ MEDIA_URL = '/media/'
 DATA_UPLOAD_MAX_MEMORY_SIZE = 220 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 8 * 1024 * 1024
 
-DJANGO_ENV = os.getenv("DJANGO_ENV", "development").lower()
 if DJANGO_ENV == "production":
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
