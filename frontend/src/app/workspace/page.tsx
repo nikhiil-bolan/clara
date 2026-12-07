@@ -10,6 +10,7 @@ type AuthMode = "login" | "register";
 type WorkspaceMode = "single" | "bulk";
 type FileItem = { file: File; path: string };
 type BulkFileResult = { id: string; document_id?: string | null; original_name: string; relative_path: string; status: string; operation: string; extracted_characters: number; result_text: string | null; result_metadata: Record<string, unknown> | null; error_message: string | null };
+type DocumentVersionItem = { id: string; version_number: number; title: string; content: string; character_count: number; created_at: string };
 type BulkBatchResult = { id: string; action: string; status: string; total_files: number; completed_files: number; failed_files: number; progress_percent: number; files: BulkFileResult[] };
 type DetectorSummary = { label?: string; ai_probability?: number; human_probability?: number; confidence?: string; explanation?: string; model_version?: string };
 function asDetectorSummary(metadata: Record<string, unknown> | null): DetectorSummary | null {
@@ -48,7 +49,7 @@ export default function Home() {
   const [documentName, setDocumentName] = useState("Untitled document");
   const [text, setText] = useState("");
   const [documents, setDocuments] = useState<ClaraDocument[]>([]);\n  const [documentsTotal, setDocumentsTotal] = useState(0);
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);\n  const [versionHistory, setVersionHistory] = useState<DocumentVersionItem[]>([]);\n  const [versionsOpen, setVersionsOpen] = useState(false);\n  const [versionsBusy, setVersionsBusy] = useState(false);
   const [documentQuery, setDocumentQuery] = useState("");
   const [renamingDocumentId, setRenamingDocumentId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -166,6 +167,28 @@ export default function Home() {
       const full = await api<ClaraDocument>(`/api/v1/documents/${document.id}`);
       setActiveDocumentId(full.id); setDocumentName(full.title); setText(full.current_text || ""); setJob(null); setLastOperation(null); setNotice(""); setLibraryOpen(false); setMode("single");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not open document."); }
+  }
+
+  async function openVersionHistory() {
+    if (!activeDocumentId) { setNotice("Save this document before opening version history."); return; }
+    setVersionsBusy(true);
+    try { setVersionHistory(await api<DocumentVersionItem[]>(`/api/v1/documents/${activeDocumentId}/versions`)); setVersionsOpen(true); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "Could not load version history."); }
+    finally { setVersionsBusy(false); }
+  }
+
+  async function restoreVersion(version: DocumentVersionItem) {
+    if (!activeDocumentId) return;
+    if (!window.confirm(`Restore version ${version.version_number}? Your current content will be preserved as a new version.`)) return;
+    setVersionsBusy(true);
+    try {
+      const updated = await api<ClaraDocument>(`/api/v1/documents/${activeDocumentId}/versions/${version.version_number}/restore`, { method: "POST" });
+      setDocumentName(updated.title); setText(updated.current_text || ""); setVersionsOpen(false);
+      setVersionHistory(await api<DocumentVersionItem[]>(`/api/v1/documents/${activeDocumentId}/versions`));
+      setDocuments((items) => items.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+      setNotice(`Restored version ${version.version_number}. Your previous content remains in history.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not restore this version."); }
+    finally { setVersionsBusy(false); }
   }
 
   async function renameDocument(document: ClaraDocument) {
@@ -286,7 +309,7 @@ export default function Home() {
               <div className="card-heading"><div><span className="micro-label">SOURCE</span><h3>Your writing</h3></div><span className="card-index">01 / INPUT</span></div>
               <label className="document-name-label" htmlFor="doc-name">DOCUMENT NAME</label><input id="doc-name" className="document-input" value={documentName} onChange={(e) => setDocumentName(e.target.value)} maxLength={240}/>
               <div className="source-divider"/>
-              <div className="editor-label-row"><label className="micro-label" htmlFor="source-text">PASTE OR WRITE TEXT</label><button className="text-button" type="button" onClick={() => { setText(""); setJob(null); setLastOperation(null); setActiveDocumentId(null); }} disabled={!text}>Clear</button></div>
+              <div className="editor-label-row"><label className="micro-label" htmlFor="source-text">PASTE OR WRITE TEXT</label><div className="editor-tools"><button className="text-button" type="button" onClick={() => void openVersionHistory()} disabled={!activeDocumentId || versionsBusy}>{versionsBusy ? "Loading…" : "Version history"}</button><button className="text-button" type="button" onClick={() => { setText(""); setJob(null); setLastOperation(null); setActiveDocumentId(null); }} disabled={!text}>Clear</button></div></div>
               <textarea id="source-text" className="source-editor" value={text} onChange={(e) => { setText(e.target.value); setJob(null); setLastOperation(null); setNotice(""); }} maxLength={200000} placeholder="Paste your writing here. For the most useful assessment, include a complete passage rather than a single sentence." />
               <div className="editor-meta"><span>{text.length.toLocaleString()} characters</span><span>{wordCount.toLocaleString()} / {wordLimit.toLocaleString()} words per operation</span></div>
               <div className="source-actions"><div className="source-action-buttons"><button className="button button-primary detect-button" type="button" disabled={!text.trim() || busy || pending || wordCount > wordLimit} onClick={() => void runOperation(selectedTool)}>{busy ? "Starting…" : pending ? "Processing…" : selectedTool === "detect" ? "Analyse writing" : selectedTool === "humanize" ? "Humanize writing" : "Rewrite text"}<Icon name="arrow-right"/></button><button className="button button-secondary" type="button" disabled={!text.trim() || busy || pending || wordCount > wordLimit} onClick={() => { setText(""); setJob(null); setLastOperation(null); setActiveDocumentId(null); }}>Start fresh</button></div><span className="action-hint">Detection is an estimate, not proof of authorship.</span></div>
@@ -346,6 +369,7 @@ export default function Home() {
       </div>
     </section>
 
+    {versionsOpen && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !versionsBusy) setVersionsOpen(false); }}><section className="dialog version-dialog" role="dialog" aria-modal="true" aria-labelledby="versions-title"><div className="dialog-header"><div><p className="eyebrow">DOCUMENT HISTORY</p><h2 id="versions-title">Previous versions</h2></div><button className="icon-button" type="button" onClick={() => setVersionsOpen(false)} aria-label="Close version history" disabled={versionsBusy}><Icon name="x"/></button></div><p className="version-intro">Restore an earlier snapshot. CLARA preserves your current content as a new version before restoring.</p>{versionHistory.length ? <div className="version-list">{versionHistory.map((version) => <article className="version-row" key={version.id}><div><strong>Version {version.version_number}</strong><small>{new Date(version.created_at).toLocaleString()} · {version.character_count.toLocaleString()} characters</small><p>{version.title}</p></div><button className="button button-secondary" type="button" disabled={versionsBusy || version.content === text && version.title === documentName} onClick={() => void restoreVersion(version)}>Restore</button></article>)}</div> : <div className="dialog-empty">No saved versions are available yet.</div>}</section></div>}
     {libraryOpen && <div className="overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setLibraryOpen(false); }}><section className="dialog library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-title"><div className="dialog-header"><div><p className="eyebrow">WORKSPACE</p><h2 id="library-title">Your documents</h2></div><button className="icon-button" onClick={() => setLibraryOpen(false)} aria-label="Close"><Icon name="x"/></button></div>
       {loadingDocs ? <div className="dialog-empty">Loading documents…</div> : documents.length ? <><label className="library-search"><Icon name="search"/><input value={documentQuery} onChange={(event) => setDocumentQuery(event.target.value)} placeholder="Search your documents" aria-label="Search documents"/></label>{filteredDocuments.length ? <div className="document-list">{filteredDocuments.map((doc) => <div className="document-row" key={doc.id}>{renamingDocumentId === doc.id ? <form className="document-rename-form" onSubmit={(event) => { event.preventDefault(); void renameDocument(doc); }}><input aria-label="New document title" value={renameDraft} onChange={(event) => setRenameDraft(event.target.value)} maxLength={240} autoFocus/><button className="text-button" type="submit" disabled={!renameDraft.trim()}>Save</button><button className="text-button" type="button" onClick={() => { setRenamingDocumentId(null); setRenameDraft(""); }}>Cancel</button></form> : <><button className="document-open" onClick={() => void openDocument(doc)}><strong>{doc.title}</strong><small>{doc.character_count.toLocaleString()} characters · Updated {new Date(doc.updated_at).toLocaleString()}</small></button><button className="text-button" onClick={() => { setRenamingDocumentId(doc.id); setRenameDraft(doc.title); }}>Rename</button><button className="text-button" onClick={() => void deleteDocument(doc.id)}>Delete</button></>}</div>)}</div> : <div className="dialog-empty">No documents match that search.</div>}</> : <div className="dialog-empty"><Icon name="files"/><strong>No saved documents yet.</strong><p>When you run detection or humanization, your source text is saved here automatically.</p></div>}
       <div className="dialog-footer"><button className="button button-secondary" onClick={() => void loadDocuments()}>Refresh</button><button className="button button-primary" onClick={() => setLibraryOpen(false)}>Close</button></div></section></div>}
