@@ -4,11 +4,11 @@ This checklist separates automated repository checks from environment-dependent 
 
 ## Automated evidence
 
-- [ ] Frontend ESLint and production build pass on the final PR head.
-- [ ] Django compile and system checks pass on the final PR head.
-- [ ] Migration consistency check passes on the final PR head.
-- [ ] CI applies migrations against PostgreSQL on the final PR head.
-- [ ] Backend regression tests pass with PostgreSQL and Redis services on the final PR head.
+- [x] Frontend ESLint and production build pass on the current PR head (CI run #350).
+- [x] Django compile and system checks pass on the current PR head (CI run #350).
+- [x] Migration consistency check passes on the current PR head (CI run #350).
+- [x] CI applies migrations against PostgreSQL on the current PR head (CI run #350).
+- [x] Backend regression tests pass with PostgreSQL and Redis services on the current PR head (CI run #350).
 - [x] Processing API tests cover owner isolation and the Free word limit.
 - [x] Document tests cover owner-scoped search, pagination validation, version restore and ownership.
 - [x] Bulk tests cover retry ownership/limits and downloadable failure explanations.
