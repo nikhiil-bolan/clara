@@ -77,7 +77,7 @@ import hashlib, hmac, json, time
 from django.test import override_settings
 
 class PaddleWebhookTests(TestCase):
-    @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret")
+    @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PRO_MONTHLY="pri_test_pro_monthly")
     def test_signed_subscription_event_grants_plan_and_is_idempotent(self):
         user = User.objects.create(email="paddle@example.com", password_hash="unused", plan="free")
         payload = {
@@ -88,6 +88,7 @@ class PaddleWebhookTests(TestCase):
                 "customer_id": "ctm_test_001",
                 "status": "active",
                 "custom_data": {"user_id": str(user.id), "plan": "pro"},
+                "items": [{"price": {"id": "pri_test_pro_monthly"}, "quantity": 1}],
                 "current_billing_period": {"starts_at": "2026-12-01T00:00:00Z", "ends_at": "2027-01-01T00:00:00Z"},
             },
         }
@@ -103,6 +104,67 @@ class PaddleWebhookTests(TestCase):
         duplicate = client.generic("POST", "/api/v1/auth/billing/paddle/webhook", raw, content_type="application/json", HTTP_PADDLE_SIGNATURE=header)
         self.assertEqual(duplicate.status_code, 200)
         self.assertEqual(BillingWebhookEvent.objects.filter(pk="evt_test_001").count(), 1)
+
+    @override_settings(
+        PADDLE_WEBHOOK_SECRET="test-webhook-secret",
+        PADDLE_PRICE_PRO_MONTHLY="pri_test_pro_monthly",
+        PADDLE_PRICE_PLUS_MONTHLY="pri_test_plus_monthly",
+        CLARA_PLUS_WORD_LIMIT=10000,
+        CLARA_PLUS_BULK_WORD_LIMIT=10000,
+    )
+    def test_plus_entitlement_is_resolved_from_purchased_price(self):
+        user = User.objects.create(email="plus-paddle@example.com", password_hash="unused", plan="free")
+        payload = {
+            "event_id": "evt_plus_test_001",
+            "event_type": "subscription.created",
+            "data": {
+                "id": "sub_plus_paddle_test_001",
+                "customer_id": "ctm_plus_test_001",
+                "status": "active",
+                "custom_data": {"user_id": str(user.id), "plan": "plus"},
+                "items": [{"price": {"id": "pri_test_plus_monthly"}, "quantity": 1}],
+            },
+        }
+        raw = json.dumps(payload).encode("utf-8")
+        timestamp = str(int(time.time()))
+        digest = hmac.new(b"test-webhook-secret", timestamp.encode() + b":" + raw, hashlib.sha256).hexdigest()
+        client = APIClient()
+        response = client.generic(
+            "POST", "/api/v1/auth/billing/paddle/webhook", raw,
+            content_type="application/json",
+            HTTP_PADDLE_SIGNATURE=f"ts={timestamp};h1={digest}",
+        )
+        self.assertEqual(response.status_code, 200)
+        user.refresh_from_db()
+        self.assertEqual(user.plan, "plus")
+
+    @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PRO_MONTHLY="pri_test_pro_monthly")
+    def test_webhook_cannot_grant_plus_using_pro_price_and_metadata(self):
+        user = User.objects.create(email="spoofed-plus@example.com", password_hash="unused", plan="free")
+        payload = {
+            "event_id": "evt_spoofed_plus_001",
+            "event_type": "subscription.created",
+            "data": {
+                "id": "sub_spoofed_plus_001",
+                "customer_id": "ctm_spoofed_plus_001",
+                "status": "active",
+                "custom_data": {"user_id": str(user.id), "plan": "plus"},
+                "items": [{"price": {"id": "pri_test_pro_monthly"}, "quantity": 1}],
+            },
+        }
+        raw = json.dumps(payload).encode("utf-8")
+        timestamp = str(int(time.time()))
+        digest = hmac.new(b"test-webhook-secret", timestamp.encode() + b":" + raw, hashlib.sha256).hexdigest()
+        client = APIClient()
+        response = client.generic(
+            "POST", "/api/v1/auth/billing/paddle/webhook", raw,
+            content_type="application/json",
+            HTTP_PADDLE_SIGNATURE=f"ts={timestamp};h1={digest}",
+        )
+        self.assertEqual(response.status_code, 400)
+        user.refresh_from_db()
+        self.assertEqual(user.plan, "free")
+        self.assertFalse(BillingWebhookEvent.objects.filter(pk="evt_spoofed_plus_001").exists())
 
     @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret")
     def test_invalid_webhook_signature_is_rejected(self):
