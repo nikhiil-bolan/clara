@@ -1149,3 +1149,128 @@ button.tool-launch-card:hover{transform:translateY(-2px);border-color:#c9c2f5;bo
 @media(prefers-reduced-motion:reduce) {
   .clara-workspace .tool-launch-card { transition: none; }
 }
+
+
+/* Settings centre, autosave feedback, first-run guidance and mobile navigation */
+.clara-workspace .settings-dialog-expanded {
+  width:min(960px,calc(100vw - 36px));
+  max-height:min(88vh,900px);
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  padding:24px;
+}
+.clara-workspace .settings-dialog-expanded>.dialog-header { flex:0 0 auto; padding-bottom:18px; }
+.clara-workspace .settings-subtitle { margin:6px 0 0; color:#858b80; font-size:11px; }
+.clara-workspace .settings-layout { display:grid; grid-template-columns:205px minmax(0,1fr); gap:25px; min-height:0; flex:1; overflow:hidden; }
+.clara-workspace .settings-nav { padding:18px 0; border-right:1px solid #e8e9e1; display:flex; flex-direction:column; gap:4px; overflow:auto; }
+.clara-workspace .settings-nav-item { width:calc(100% - 14px); display:flex; align-items:center; gap:10px; min-height:40px; padding:0 10px; border:0; border-radius:7px; background:transparent; color:#6f766d; text-align:left; font-size:11px; cursor:pointer; }
+.clara-workspace .settings-nav-item>svg:first-child { width:16px; height:16px; }
+.clara-workspace .settings-nav-item>svg:last-child { width:13px; height:13px; margin-left:auto; }
+.clara-workspace .settings-nav-item:hover { background:#f3f5ef; color:#314c37; }
+.clara-workspace .settings-nav-item.active { background:#edf3eb; color:#31553a; font-weight:650; }
+.clara-workspace .settings-panel { min-width:0; padding:22px 5px 22px 0; overflow:auto; }
+.clara-workspace .settings-panel-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; margin-bottom:22px; }
+.clara-workspace .settings-kicker { display:block; color:#72836f; font-size:9px; font-weight:700; letter-spacing:.13em; }
+.clara-workspace .settings-panel-heading h3 { margin:7px 0 5px; color:#29352c; font-size:22px; letter-spacing:-.6px; }
+.clara-workspace .settings-panel-heading p { margin:0; color:#81877d; font-size:11px; line-height:1.6; }
+.clara-workspace .settings-plan-chip { display:inline-flex; align-items:center; padding:6px 9px; border:1px solid #dce6d9; border-radius:5px; background:#f2f6ef; color:#45664a; font-size:9px; font-weight:700; letter-spacing:.05em; white-space:nowrap; }
+.clara-workspace .settings-profile-card { display:flex; align-items:center; gap:12px; padding:15px; border:1px solid #e5e8df; border-radius:10px; background:#fafbf7; }
+.clara-workspace .settings-profile-avatar { width:42px; height:42px; display:grid; place-items:center; border-radius:9px; background:#dce8dc; color:#34523e; font-size:16px; font-weight:700; }
+.clara-workspace .settings-profile-card>div { display:grid; gap:4px; min-width:0; flex:1; }
+.clara-workspace .settings-profile-card strong { color:#303a31; font-size:12px; }
+.clara-workspace .settings-profile-card small { color:#7e857a; font-size:10px; overflow-wrap:anywhere; }
+.clara-workspace .settings-active-indicator { display:inline-flex; align-items:center; gap:6px; color:#55785b; font-size:10px; white-space:nowrap; }
+.clara-workspace .settings-active-indicator i { width:6px; height:6px; border-radius:50%; background:#5a9668; }
+.clara-workspace .settings-info-grid,.clara-workspace .settings-usage-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:13px; }
+.clara-workspace .settings-info-grid>div,.clara-workspace .settings-usage-grid>div { display:grid; gap:7px; padding:13px; border:1px solid #e8e9e2; border-radius:8px; min-width:0; }
+.clara-workspace .settings-info-grid span,.clara-workspace .settings-usage-grid span { color:#858c81; font-size:8px; font-weight:700; letter-spacing:.1em; }
+.clara-workspace .settings-info-grid strong { color:#3d473e; font-size:11px; overflow-wrap:anywhere; }
+.clara-workspace .settings-usage-grid strong { color:#304434; font-size:20px; letter-spacing:-.4px; }
+.clara-workspace .settings-inline-note { margin:15px 0 0; padding:11px 12px; border:1px solid #e7e9e1; border-radius:7px; background:#f8f9f5; color:#727a70; font-size:10px; line-height:1.65; }
+.clara-workspace .settings-preference-row,.clara-workspace .settings-security-row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:15px 0; border-bottom:1px solid #eaebe5; }
+.clara-workspace .settings-preference-row>div,.clara-workspace .settings-security-row>div { min-width:0; }
+.clara-workspace .settings-preference-row strong,.clara-workspace .settings-security-row strong { color:#354037; font-size:11px; }
+.clara-workspace .settings-preference-row p,.clara-workspace .settings-security-row p { margin:5px 0 0; color:#7d8479; font-size:10px; line-height:1.55; }
+.clara-workspace .settings-switch { width:39px; height:23px; flex:0 0 39px; display:flex; align-items:center; padding:2px; border:1px solid #d6d9d1; border-radius:20px; background:#e9ebe6; cursor:pointer; }
+.clara-workspace .settings-switch span { width:17px; height:17px; border-radius:50%; background:#fff; box-shadow:0 1px 3px #0002; transition:transform .16s ease; }
+.clara-workspace .settings-switch.on { border-color:#476b50; background:#476b50; }
+.clara-workspace .settings-switch.on span { transform:translateX(16px); }
+.clara-workspace .settings-shortcut-card { display:grid; gap:11px; margin-top:20px; padding:15px; border:1px solid #e5e8df; border-radius:9px; background:#fafbf7; }
+.clara-workspace .settings-shortcut-card>strong { margin-bottom:3px; color:#364239; font-size:11px; }
+.clara-workspace .settings-shortcut-card>div { display:flex; align-items:center; gap:6px; color:#737b70; font-size:10px; }
+.clara-workspace .settings-shortcut-card>div span { margin-left:8px; }
+.clara-workspace .settings-shortcut-card kbd { padding:4px 6px; border:1px solid #dfe2d9; border-radius:4px; background:#fff; color:#465047; font:600 9px inherit; }
+.clara-workspace .settings-shortcut-card small { color:#93998f; font-size:9px; }
+.clara-workspace .settings-usage-footnote { display:flex; align-items:flex-start; gap:9px; margin:14px 0; color:#7b8278; }
+.clara-workspace .settings-usage-footnote svg { width:15px; flex:0 0 15px; }
+.clara-workspace .settings-usage-footnote p { margin:0; font-size:10px; line-height:1.6; }
+.clara-workspace .settings-billing-card { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:17px; border:1px solid #e2e7de; border-radius:9px; background:#f8faf6; }
+.clara-workspace .settings-billing-card>div { display:grid; gap:6px; }
+.clara-workspace .settings-billing-card>div>strong { color:#304635; font-size:23px; letter-spacing:-.5px; }
+.clara-workspace .settings-billing-card small { color:#7c8479; font-size:10px; }
+.clara-workspace .settings-action-row { display:flex; flex-wrap:wrap; gap:9px; margin-top:17px; }
+.clara-workspace .settings-security-card { display:flex; align-items:center; gap:12px; padding:15px; border:1px solid #e1e8dd; border-radius:9px; background:#f6f9f3; }
+.clara-workspace .settings-security-card>svg { width:21px; height:21px; color:#55765b; }
+.clara-workspace .settings-security-card>div { flex:1; }
+.clara-workspace .settings-security-card strong { color:#354638; font-size:11px; }
+.clara-workspace .settings-security-card p { margin:5px 0 0; color:#788175; font-size:10px; line-height:1.5; }
+.clara-workspace .settings-unavailable { color:#858b81; font-size:9px; font-weight:650; white-space:nowrap; }
+.clara-workspace .settings-faq { border-bottom:1px solid #e8eae2; padding:14px 1px; }
+.clara-workspace .settings-faq summary { color:#354037; font-size:11px; font-weight:650; cursor:pointer; }
+.clara-workspace .settings-faq p { margin:9px 0 2px; color:#788075; font-size:10px; line-height:1.7; }
+.clara-workspace .settings-support-note,.clara-workspace .settings-legal-card { display:flex; align-items:flex-start; gap:12px; margin-top:13px; padding:14px; border:1px solid #e6e8e0; border-radius:8px; background:#fafbf7; }
+.clara-workspace .settings-support-note>svg,.clara-workspace .settings-legal-card>svg { width:18px; height:18px; flex:0 0 18px; color:#55745b; }
+.clara-workspace .settings-support-note strong,.clara-workspace .settings-legal-card strong { color:#39443a; font-size:11px; }
+.clara-workspace .settings-support-note p,.clara-workspace .settings-legal-card p { margin:5px 0 0; color:#7b8278; font-size:10px; line-height:1.6; }
+.clara-workspace .settings-legal-card>div { min-width:0; }
+.clara-workspace .settings-legal-card .settings-unavailable { display:inline-block; margin-top:8px; }
+.clara-workspace .settings-dialog-footer { align-items:center; justify-content:space-between; margin-top:0; padding-top:15px; }
+.clara-workspace .settings-dialog-footer>span { color:#92988e; font-size:8px; font-weight:700; letter-spacing:.12em; }
+.clara-workspace .save-indicator { color:#879083; font-size:9px; white-space:nowrap; }
+.clara-workspace .save-saved { color:#527858; }
+.clara-workspace .save-saving { color:#8a764e; }
+.clara-workspace .save-error { color:#8a554b; }
+.clara-workspace .welcome-card { display:flex; justify-content:space-between; gap:18px; margin-bottom:22px; padding:20px 22px; border:1px solid #dfe7db; border-radius:12px; background:linear-gradient(115deg,#f8fbf6,#edf4eb); }
+.clara-workspace .welcome-kicker { color:#66806a; font-size:8px; font-weight:750; letter-spacing:.14em; }
+.clara-workspace .welcome-card h2 { margin:7px 0 5px; color:#2d3d30; font-size:19px; letter-spacing:-.45px; }
+.clara-workspace .welcome-card p { margin:0; color:#727e70; font-size:10px; line-height:1.6; }
+.clara-workspace .welcome-steps { display:flex; flex-wrap:wrap; gap:17px; margin-top:14px; }
+.clara-workspace .welcome-steps span { color:#566b57; font-size:9px; }
+.clara-workspace .welcome-steps b { margin-right:5px; color:#809780; font-size:8px; }
+.clara-workspace .mobile-nav-trigger { display:none; width:30px; height:30px; place-items:center; border:1px solid #dfe4db; border-radius:6px; background:#fffefa; color:#435d48; cursor:pointer; }
+.clara-workspace .mobile-nav-trigger svg { width:15px; height:15px; }
+.clara-workspace .mobile-nav-backdrop { display:none; }
+.clara-workspace.compact-workspace .page-content { padding-top:25px; }
+.clara-workspace.compact-workspace .tool-launch-card { min-height:76px; padding-block:11px; }
+.clara-workspace.compact-workspace .source-editor { min-height:260px; }
+.clara-workspace :is(button,[role="switch"]):focus-visible { outline:3px solid rgba(66,107,88,.3); outline-offset:3px; }
+@media(max-width:780px) {
+  .clara-workspace .mobile-nav-trigger { display:grid; margin-right:5px; }
+  .clara-workspace .sidebar { display:none; }
+  .clara-workspace.mobile-nav-open .sidebar { display:flex; position:fixed; z-index:32; inset:0 auto 0 0; width:min(300px,84vw); height:100dvh; min-height:100dvh; box-shadow:18px 0 45px rgba(0,0,0,.18); }
+  .clara-workspace .mobile-nav-backdrop { display:block; position:fixed; z-index:31; inset:0; width:100%; height:100%; border:0; background:rgba(18,27,20,.42); }
+  .clara-workspace .settings-dialog-expanded { width:min(760px,calc(100vw - 22px)); max-height:calc(100dvh - 22px); padding:17px; }
+  .clara-workspace .settings-layout { grid-template-columns:1fr; gap:0; overflow:auto; }
+  .clara-workspace .settings-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; padding:12px 0; border-right:0; border-bottom:1px solid #e8e9e1; overflow:visible; }
+  .clara-workspace .settings-nav-item { width:100%; min-height:37px; justify-content:center; gap:5px; padding:4px; font-size:9px; }
+  .clara-workspace .settings-nav-item>svg:first-child { width:13px; height:13px; }
+  .clara-workspace .settings-nav-item>svg:last-child { display:none; }
+  .clara-workspace .settings-panel { padding:16px 0; overflow:visible; }
+}
+@media(max-width:520px) {
+  .clara-workspace .topbar { gap:7px; }
+  .clara-workspace .breadcrumbs { gap:6px; }
+  .clara-workspace .save-indicator { display:none; }
+  .clara-workspace .settings-dialog-expanded { padding:14px; }
+  .clara-workspace .settings-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .clara-workspace .settings-nav-item { justify-content:flex-start; padding-left:9px; }
+  .clara-workspace .settings-info-grid,.clara-workspace .settings-usage-grid { grid-template-columns:1fr 1fr; }
+  .clara-workspace .settings-profile-card { flex-wrap:wrap; }
+  .clara-workspace .settings-active-indicator { margin-left:auto; }
+  .clara-workspace .settings-preference-row,.clara-workspace .settings-security-row { align-items:flex-start; }
+  .clara-workspace .settings-action-row { flex-direction:column; }
+  .clara-workspace .settings-action-row .button { width:100%; }
+  .clara-workspace .welcome-card { padding:16px; }
+  .clara-workspace .welcome-steps { gap:8px 13px; }
+}
