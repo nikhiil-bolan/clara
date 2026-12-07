@@ -79,6 +79,8 @@ def clean_path(value):
     raw = str(value or '').replace('\\', '/')
     if raw.startswith('/') or re.match(r'^[A-Za-z]:', raw):
         raise ValueError('Absolute file paths are not permitted.')
+    if any(ord(char) < 32 for char in raw):
+        raise ValueError('File paths cannot contain control characters.')
     parts = [p for p in raw.split('/') if p not in ('', '.')]
     if not parts or any(p == '..' for p in parts):
         raise ValueError('File paths containing parent-directory traversal are not permitted.')
@@ -90,9 +92,16 @@ def clean_path(value):
 def collect_uploads(request):
     entries=[]; total=0; seen=set()
     raw_paths=request.data.get('relative_paths')
-    try: paths=json.loads(raw_paths) if raw_paths else []
-    except Exception: paths=[]
     uploads=request.FILES.getlist('files')
+    if raw_paths:
+        try:
+            paths=json.loads(raw_paths)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('Folder upload paths are invalid. Please select the files again.') from exc
+        if not isinstance(paths, list) or len(paths) != len(uploads) or any(not isinstance(path, str) for path in paths):
+            raise ValueError('Folder upload paths do not match the selected files. Please select the files again.')
+    else:
+        paths=[]
     for index, uploaded in enumerate(uploads):
         path=clean_path(paths[index] if index < len(paths) else uploaded.name)
         ext=os.path.splitext(path)[1].lower()
@@ -221,8 +230,10 @@ def humanize_bulk_files(request,batch_id):
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
     ids=request.data.get('file_ids')
     if not isinstance(ids,list) or not ids: return Response({'detail':'Select at least one file to humanize.'},status=400)
+    if len(ids) > MAX_FILES or any(not isinstance(value, str) for value in ids) or len(set(ids)) != len(ids):
+        return Response({'detail':'The selected file list is invalid or contains duplicates.'},status=400)
     items=list(batch.files.filter(id__in=ids,status='completed',document__isnull=False))
-    if len(items)!=len(set(str(x) for x in ids)): return Response({'detail':'One or more selected files are unavailable or not ready.'},status=400)
+    if len(items)!=len(ids): return Response({'detail':'One or more selected files are unavailable or not ready.'},status=400)
     for item in items:
         item.status='queued'; item.operation='humanize'; item.error_message=None; item.completed_at=None; item.result_text=None; item.save(update_fields=['status','operation','error_message','completed_at','result_text'])
         try: run_bulk_humanize.delay(str(item.id))
