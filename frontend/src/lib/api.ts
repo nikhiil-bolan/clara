@@ -1,4 +1,11 @@
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8000" : "")).replace(/\/$/, "");
+
+export function getApiUrl(path: string): string {
+  if (!API_BASE) {
+    throw new Error("CLARA API is not configured. Set NEXT_PUBLIC_API_BASE_URL before starting the frontend.");
+  }
+  return `${API_BASE}${path}`;
+}
 
 type RequestOptions = { method?: string; body?: unknown; auth?: boolean; retry?: boolean };
 export type ClaraUser = { id: string; email: string; display_name: string | null; status: string; plan: "free" | "pro" | "plus"; created_at: string };
@@ -37,7 +44,7 @@ async function refreshSession(): Promise<boolean> {
   if (!refresh_token) return false;
   refreshInFlight = (async () => {
     try {
-      const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+      const response = await fetch(getApiUrl("/api/v1/auth/refresh"), {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ refresh_token }), cache: "no-store",
       });
@@ -58,12 +65,12 @@ export async function api<T = void>(path: string, options: RequestOptions = {}):
     if (options.auth !== false && getAccessToken()) headers.Authorization = `Bearer ${getAccessToken()}`;
     let response: Response;
     try {
-      response = await fetch(`${API_BASE}${path}`, {
+      response = await fetch(getApiUrl(path), {
         method: options.method || "GET", headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body), cache: "no-store",
       });
     } catch {
-      throw new Error(`Cannot reach the CLARA API at ${API_BASE}. Start the backend and check NEXT_PUBLIC_API_BASE_URL.`);
+      throw new Error(`Cannot reach the CLARA API. Start the backend and check NEXT_PUBLIC_API_BASE_URL.`);
     }
     if (response.status === 204) return undefined as T;
     const raw = await response.text();
