@@ -1402,3 +1402,19 @@ button.tool-launch-card:hover{transform:translateY(-2px);border-color:#c9c2f5;bo
   .clara-workspace .settings-account-actions { align-items:stretch; flex-direction:column; }
   .clara-workspace .settings-switch-account { width:100%; justify-content:center; }
 }
+
+/* Four-tool guest preview selector: keep every workflow visible at all widths */
+.clara-marketing .demo-tool-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.clara-marketing .demo-tab {
+  justify-content: center;
+  min-width: 0;
+  text-align: center;
+  white-space: normal;
+}
+@media (max-width: 760px) {
+  .clara-marketing .demo-tool-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
