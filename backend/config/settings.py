@@ -90,6 +90,11 @@ PADDLE_WEBHOOK_SECRET = os.getenv("PADDLE_WEBHOOK_SECRET")
 PADDLE_CLIENT_TOKEN = os.getenv("PADDLE_CLIENT_TOKEN")
 PADDLE_PRICE_PRO_MONTHLY = os.getenv("PADDLE_PRICE_PRO_MONTHLY")
 PADDLE_PRICE_PRO_ANNUAL = os.getenv("PADDLE_PRICE_PRO_ANNUAL")
+PADDLE_PRICE_PLUS_MONTHLY = os.getenv("PADDLE_PRICE_PLUS_MONTHLY")
+PADDLE_PRICE_PLUS_ANNUAL = os.getenv("PADDLE_PRICE_PLUS_ANNUAL")
+# Plus remains unavailable until the owner approves explicit higher limits.
+CLARA_PLUS_WORD_LIMIT = int(os.getenv("CLARA_PLUS_WORD_LIMIT", "0"))
+CLARA_PLUS_BULK_WORD_LIMIT = int(os.getenv("CLARA_PLUS_BULK_WORD_LIMIT", "0"))
 PADDLE_CHECKOUT_ALLOWED_HOSTS = [host.strip().lower() for host in os.getenv("PADDLE_CHECKOUT_ALLOWED_HOSTS", "").split(",") if host.strip()]
 
 if PADDLE_ENVIRONMENT not in {"sandbox", "production"}:
