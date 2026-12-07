@@ -1,4 +1,4 @@
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from processing.bulk_views import clean_path, validate_file_signature, extracted_word_count
 from services.feature_pipeline import _validate_text_output
 
