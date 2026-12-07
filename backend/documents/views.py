@@ -9,9 +9,6 @@ from rest_framework.throttling import ScopedRateThrottle
 from .models import Document, DocumentVersion
 from .serializers import DocumentCreateSerializer, DocumentUpdateSerializer, DocumentSerializer, DocumentVersionSerializer
 
-class DocumentReadThrottle(ScopedRateThrottle):
-    scope = "document_read"
-
 class DocumentWriteThrottle(ScopedRateThrottle):
     scope = "document_write"
 
