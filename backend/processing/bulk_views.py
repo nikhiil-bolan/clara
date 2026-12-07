@@ -17,6 +17,9 @@ class BulkSubmitThrottle(ScopedRateThrottle):
 class BulkRetryThrottle(ScopedRateThrottle):
     scope = "bulk_retry"
 
+class BulkReadThrottle(ScopedRateThrottle):
+    scope = "bulk_read"
+
 ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
 MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
 
@@ -203,6 +206,7 @@ def retry_bulk_file(request, batch_id, file_id):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkReadThrottle])
 def get_bulk_batch(request,batch_id):
     batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
@@ -229,6 +233,7 @@ def humanize_bulk_files(request,batch_id):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkReadThrottle])
 def download_bulk_results(request,batch_id):
     batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
