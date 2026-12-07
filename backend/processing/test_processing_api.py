@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -68,6 +68,15 @@ class AuthenticatedProcessingAPITests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(ProcessingJob.objects.count(), 0)
         enqueue.assert_not_called()
+
+    @patch("processing.views.run_processing_job.delay")
+    @override_settings(CLARA_PLUS_WORD_LIMIT=10000)
+    def test_plus_user_can_submit_above_pro_limit(self, enqueue):
+        plus_user = User.objects.create(email="plus-processing@example.com", password_hash="unused", plan="plus")
+        plus_document = self.make_document(plus_user)
+        response = self.submit(plus_user, plus_document, " ".join(["word"] * 5001))
+        self.assertEqual(response.status_code, 202)
+        enqueue.assert_called_once()
 
     @patch("processing.views.run_processing_job.delay")
     def test_user_cannot_process_another_users_document(self, enqueue):
