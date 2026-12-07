@@ -176,10 +176,10 @@ def create_billing_portal(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def paddle_webhook(request):
-    raw = request.body
+    raw = request._request.body
     if len(raw) > 2 * 1024 * 1024:
         return JsonResponse({"detail": "Webhook payload is too large."}, status=413)
-    signature = request.headers.get("Paddle-Signature", "")
+    signature = request.META.get("HTTP_PADDLE_SIGNATURE", "")
     if not verify_paddle_signature(raw, signature):
         return JsonResponse({"detail": "Invalid webhook signature."}, status=401)
     try:
