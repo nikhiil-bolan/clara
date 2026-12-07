@@ -25,7 +25,7 @@ def model_configuration() -> dict[str, Any]:
         "provider_type": "hosted_claude_api",
         "configured": bool(settings.CLAUDE_API_KEY and settings.CLAUDE_MODEL),
         "model": settings.CLAUDE_MODEL if settings.CLAUDE_API_KEY and settings.CLAUDE_MODEL else None,
-        "features": ["ai_detector", "ai_remover", "human_language_rewrite"],
+        "features": ["ai_detector", "ai_remover", "human_language_rewrite", "vocabulary_enhance"],
         "api_key_present": bool(settings.CLAUDE_API_KEY),
     }
 
