@@ -10,7 +10,9 @@ type AuthMode = "login" | "register";
 type WorkspaceMode = "single" | "bulk";
 type FileItem = { file: File; path: string };
 type BulkFileResult = { id: string; document_id?: string | null; original_name: string; relative_path: string; status: string; operation: string; extracted_characters: number; retry_count: number; result_text: string | null; result_metadata: Record<string, unknown> | null; error_message: string | null };
-type PlanOption = { id: string; name: string; words_per_operation: number; bulk_processing: boolean; bulk_word_limit?: number; price: number | null; currency: string | null };\ntype PlanCatalog = { plans: PlanOption[]; billing_enabled: boolean; message: string };\ntype AccountUsage = { plan: string; operations_completed: number; words_processed: number; words_per_operation: number; billing_period: string; note: string };
+type PlanOption = { id: string; name: string; words_per_operation: number; bulk_processing: boolean; bulk_word_limit?: number; price: number | null; currency: string | null };
+type PlanCatalog = { plans: PlanOption[]; billing_enabled: boolean; message: string };
+type AccountUsage = { plan: string; operations_completed: number; words_processed: number; words_per_operation: number; billing_period: string; note: string };
 type DocumentVersionItem = { id: string; version_number: number; title: string; content: string; character_count: number; created_at: string };
 type BulkBatchResult = { id: string; action: string; status: string; total_files: number; completed_files: number; failed_files: number; progress_percent: number; files: BulkFileResult[] };
 type DetectorSummary = { label?: string; ai_probability?: number; human_probability?: number; confidence?: string; explanation?: string; model_version?: string };
@@ -50,7 +52,9 @@ const ACCEPTED = new Set(["txt", "docx", "pdf", "rtf", "md", "zip"]);
 
 export default function Home() {
   const [user, setUser] = useState<ClaraUser | null>(null);
-  const [accountUsage, setAccountUsage] = useState<AccountUsage | null>(null);\n  const [planCatalog, setPlanCatalog] = useState<PlanCatalog | null>(null);\n  const [planDialogOpen, setPlanDialogOpen] = useState(false);
+  const [accountUsage, setAccountUsage] = useState<AccountUsage | null>(null);
+  const [planCatalog, setPlanCatalog] = useState<PlanCatalog | null>(null);
+  const [planDialogOpen, setPlanDialogOpen] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
