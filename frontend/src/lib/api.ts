@@ -29,19 +29,26 @@ export function getStoredUser(): ClaraUser | null {
   try { const raw = localStorage.getItem("clara_user"); return raw ? JSON.parse(raw) as ClaraUser : null; } catch { return null; }
 }
 
+let refreshInFlight: Promise<boolean> | null = null;
+
 async function refreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
   const refresh_token = getRefreshToken();
   if (!refresh_token) return false;
-  try {
-    const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ refresh_token }), cache: "no-store",
-    });
-    if (!response.ok) { clearTokens(); return false; }
-    const data = await response.json() as TokenResponse;
-    saveTokens(data);
-    return true;
-  } catch { return false; }
+  refreshInFlight = (async () => {
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ refresh_token }), cache: "no-store",
+      });
+      if (!response.ok) { clearTokens(); return false; }
+      const data = await response.json() as TokenResponse;
+      saveTokens(data);
+      return true;
+    } catch { return false; }
+  })();
+  try { return await refreshInFlight; }
+  finally { refreshInFlight = null; }
 }
 
 export async function api<T = void>(path: string, options: RequestOptions = {}): Promise<T> {
