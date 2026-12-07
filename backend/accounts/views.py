@@ -3,13 +3,17 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import APIException
+from rest_framework.throttling import ScopedRateThrottle
 from .models import User, AuthSession
 from .serializers import RegisterSerializer, LoginSerializer, RefreshSerializer, UserSerializer
 from .security import hash_password, verify_password, create_access_token, create_refresh_token, hash_refresh_token
+
+class LoginThrottle(ScopedRateThrottle): scope = "auth_login"
+class RegisterThrottle(ScopedRateThrottle): scope = "auth_register"
 
 class Conflict(APIException): status_code = 409; default_detail = "An account with this email already exists"
 def issue_tokens(user):
@@ -18,6 +22,7 @@ def issue_tokens(user):
     return {"access_token":create_access_token(user.id),"refresh_token":refresh,"token_type":"bearer","expires_in":settings.ACCESS_TOKEN_MINUTES*60,"user":UserSerializer(user).data}
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([RegisterThrottle])
 def register(request):
     serializer = RegisterSerializer(data=request.data); serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
@@ -28,6 +33,7 @@ def register(request):
     return Response(result, status=status.HTTP_201_CREATED)
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([LoginThrottle])
 def login(request):
     serializer = LoginSerializer(data=request.data); serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
