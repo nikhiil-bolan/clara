@@ -9,7 +9,7 @@ import { api, authApi, clearTokens, ClaraDocument, ClaraUser, getAccessToken, Pr
 type AuthMode = "login" | "register";
 type WorkspaceMode = "single" | "bulk";
 type FileItem = { file: File; path: string };
-type BulkFileResult = { id: string; document_id?: string | null; original_name: string; relative_path: string; status: string; operation: string; extracted_characters: number; result_text: string | null; result_metadata: Record<string, unknown> | null; error_message: string | null };
+type BulkFileResult = { id: string; document_id?: string | null; original_name: string; relative_path: string; status: string; operation: string; extracted_characters: number; retry_count: number; result_text: string | null; result_metadata: Record<string, unknown> | null; error_message: string | null };
 type AccountUsage = { plan: string; operations_completed: number; words_processed: number; words_per_operation: number; billing_period: string; note: string };
 type DocumentVersionItem = { id: string; version_number: number; title: string; content: string; character_count: number; created_at: string };
 type BulkBatchResult = { id: string; action: string; status: string; total_files: number; completed_files: number; failed_files: number; progress_percent: number; files: BulkFileResult[] };
@@ -29,6 +29,20 @@ function asDetectorSummary(metadata: Record<string, unknown> | null): DetectorSu
     model_version: typeof value.model_version === "string" ? value.model_version : undefined,
   };
 }
+function explainBulkFailure(message: string | null): string {
+  const value = (message || "").toLowerCase();
+  if (value.includes("no selectable text") || value.includes("scanned pdf")) return "This PDF appears to be scanned or image-only. Export it with selectable text, or use OCR before uploading.";
+  if (value.includes("unsupported file type")) return "This file format is not supported. Use TXT, DOCX, PDF, RTF or Markdown.";
+  if (value.includes("exceeds") && value.includes("character")) return "The extracted document is above CLARA's text-size limit. Split it into smaller documents.";
+  if (value.includes("25 mb") || value.includes("200 mb") || value.includes("100-page")) return "The file exceeds a processing limit. Reduce its size or split it into smaller files.";
+  if (value.includes("claude api rate limit") || value.includes("quota")) return "The AI provider is temporarily rate-limited. Wait before retrying.";
+  if (value.includes("timed out")) return "The AI provider took too long to respond. Retry when the service is stable.";
+  if (value.includes("authentication") || value.includes("permission failed")) return "The AI provider rejected the server credentials. Contact support; retrying will not fix this configuration issue.";
+  if (value.includes("queue unavailable") || value.includes("worker")) return "The background processing worker is unavailable. The file is retained; retry after the worker is running.";
+  if (value.includes("no readable text")) return "No readable text could be extracted. Check the file or convert it to a supported text-based format.";
+  return "CLARA could not complete this file. Review the technical detail below; if the cause has been corrected, retry the file.";
+}
+
 const MAX_FILES = 100;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -380,7 +394,7 @@ export default function Home() {
             <div className="bulk-result-list">{bulkBatch.files.map((item) => <div className="bulk-result-row" key={item.id}>
               <label className="bulk-result-select"><input type="checkbox" checked={selectedBulkIds.includes(item.id)} disabled={item.status !== "completed" || !item.document_id} onChange={(event) => setSelectedBulkIds((current) => event.target.checked ? [...current,item.id] : current.filter((id) => id !== item.id))}/><span><strong>{item.relative_path}</strong><small>{item.extracted_characters ? `${item.extracted_characters.toLocaleString()} characters` : item.status} · {item.status}</small></span></label>
               <span className={`bulk-file-status ${item.status}`}>{item.status}</span>
-              {item.error_message && <div className="bulk-file-error-panel"><p className="bulk-file-error">{item.error_message}</p>{item.status === "failed" && <button className="text-button" type="button" disabled={bulkBusy} onClick={() => void retryBulkFile(item)}>Retry this file</button>}</div>}
+              {item.error_message && <div className="bulk-file-error-panel"><strong>{explainBulkFailure(item.error_message)}</strong><p className="bulk-file-error">{item.error_message}</p>{item.status === "failed" && <><small>Retry attempts: {item.retry_count}/3</small><button className="text-button" type="button" disabled={bulkBusy || item.retry_count >= 3} onClick={() => void retryBulkFile(item)}>{item.retry_count >= 3 ? "Retry limit reached" : "Retry this file"}</button></>}</div>}
               {item.result_metadata && <details className="bulk-file-detail"><summary>View assessment report</summary>{(() => { const report = asDetectorSummary(item.result_metadata); return report ? <div className="bulk-detector-summary"><div><span>ASSESSMENT</span><strong>{report.label ? report.label.replaceAll("_", " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase()) : "Pattern assessment"}</strong><small>Confidence: {report.confidence || "Not provided"}</small></div><div className="bulk-detector-scores"><span>AI-pattern signal <strong>{typeof report.ai_probability === "number" ? probability(report.ai_probability) : "—"}</strong></span><span>Human-pattern signal <strong>{typeof report.human_probability === "number" ? probability(report.human_probability) : "—"}</strong></span></div>{report.explanation && <p>{report.explanation}</p>}<small>Estimates only, not proof of authorship. {report.model_version ? `Model: ${report.model_version}` : ""}</small></div> : <p>Structured assessment details are not available for this file.</p>; })()}</details>}
               {item.result_text && <details className="bulk-file-detail"><summary>Preview result</summary><pre>{item.result_text}</pre><button className="text-button" type="button" onClick={() => downloadBulkText(`${item.original_name.replace(/\\.[^.]+$/, "")}-clara-result.txt`, item.result_text || "")}>Download this result</button></details>}
             </div>)}</div>
