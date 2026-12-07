@@ -14,6 +14,8 @@ citations, quotations, code, and technical terms. Do not add facts, sources, or
 claims. Do not promise or optimize for bypassing AI detectors. Do not imitate a
 specific living person's style. Return only the revised text."""
 
+VOCABULARY_PROMPT = """You are CLARA's vocabulary enhancement editor. Improve precision, variety and appropriateness of word choice while preserving the author's voice, meaning, tone, factual claims and level of formality. Prefer clear, context-appropriate vocabulary over obscure or inflated words. Do not change names, numbers, dates, units, citations, quotations, code or technical terms. Do not add facts or alter sentence meaning. Return only the revised text."""
+
 REWRITE_PROMPT = """You are CLARA's plain-language rewriting assistant. Rewrite the
 supplied text in clear, natural, human-readable language at a similar level of
 detail unless clarity requires otherwise. Preserve the original meaning, factual
@@ -55,6 +57,8 @@ async def run_feature(feature: str, text: str) -> tuple[str | None, dict[str, An
 
     if feature == "ai_remover":
         output = await generate_text(system_prompt=HUMANIZER_PROMPT, user_text=text, temperature=0.25)
+    elif feature == "vocabulary_enhance":
+        output = await generate_text(system_prompt=VOCABULARY_PROMPT, user_text=text, temperature=0.15)
     elif feature == "human_language_rewrite":
         output = await generate_text(system_prompt=REWRITE_PROMPT, user_text=text, temperature=0.15)
     else:
