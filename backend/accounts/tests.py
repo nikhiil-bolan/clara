@@ -208,6 +208,8 @@ class PaddleCheckoutTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["checkout_url"], "https://checkout.paddle.com/checkout/test")
         request.assert_called_once()
+        self.assertTrue(request.call_args.args[2]["enable_checkout"])
+        self.assertEqual(request.call_args.args[2]["collection_mode"], "automatic")
 
     @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
     @patch("accounts.views.paddle_request")
