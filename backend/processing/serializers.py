@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from django.conf import settings
 from .models import ProcessingJob
-FEATURES={"ai_detector","ai_remover","human_language_rewrite"}
+FEATURES={"ai_detector","ai_remover","human_language_rewrite","vocabulary_enhance"}
 class ProcessingCreateSerializer(serializers.Serializer):
     feature=serializers.ChoiceField(choices=sorted(FEATURES))
     document_id=serializers.UUIDField()
