@@ -56,7 +56,8 @@ export default function Home() {
   const [accountUsage, setAccountUsage] = useState<AccountUsage | null>(null);
   const [planCatalog, setPlanCatalog] = useState<PlanCatalog | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
-  const [planDialogOpen, setPlanDialogOpen] = useState(false);\n  const [billingBusy, setBillingBusy] = useState(false);
+  const [planDialogOpen, setPlanDialogOpen] = useState(false);
+  const [billingBusy, setBillingBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
