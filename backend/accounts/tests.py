@@ -1,0 +1,133 @@
+from datetime import timedelta
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+from accounts.models import User, AuthSession, BillingWebhookEvent
+from accounts.security import create_access_token, create_refresh_token, hash_refresh_token
+from accounts.authentication import CLARAJWTAuthentication
+
+class SessionBoundTokenTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(email="session@example.com", password_hash="unused")
+        self.refresh = create_refresh_token()
+        self.session = AuthSession.objects.create(user=self.user, refresh_token_hash=hash_refresh_token(self.refresh), expires_at=timezone.now()+timedelta(days=1))
+
+    def test_access_token_contains_session_id(self):
+        token = create_access_token(self.user.id, self.session.id)
+        from accounts.security import decode_access_token
+        self.assertEqual(decode_access_token(token)["sid"], str(self.session.id))
+
+    def test_logout_revokes_current_access_session(self):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {create_access_token(self.user.id, self.session.id)}")
+        response = client.post("/api/v1/auth/logout")
+        self.assertEqual(response.status_code, 204)
+        self.session.refresh_from_db()
+        self.assertIsNotNone(self.session.revoked_at)
+        self.assertEqual(client.get("/api/v1/auth/me").status_code, 401)
+
+    def test_revoked_session_is_not_accepted(self):
+        self.session.revoked_at = timezone.now()
+        self.session.save(update_fields=["revoked_at"])
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {create_access_token(self.user.id, self.session.id)}")
+        response = client.get("/api/v1/auth/me")
+        self.assertEqual(response.status_code, 401)
+
+from accounts.models import Subscription
+from accounts.subscriptions import sync_subscription_entitlement
+
+class SubscriptionEntitlementTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(email="billing@example.com", password_hash="unused", plan="free")
+        self.subscription = Subscription.objects.create(
+            user=self.user, provider="test-provider", provider_subscription_id="sub_test_001",
+            plan="pro", status="incomplete",
+        )
+
+    def test_only_active_or_trialing_subscription_grants_pro(self):
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "free")
+        self.subscription.status = "active"
+        self.subscription.save(update_fields=["status"])
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "pro")
+
+    def test_canceled_subscription_removes_pro_entitlement(self):
+        self.subscription.status = "active"
+        self.subscription.save(update_fields=["status"])
+        sync_subscription_entitlement(self.subscription)
+        self.subscription.status = "canceled"
+        self.subscription.save(update_fields=["status"])
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "free")
+
+import hashlib, hmac, json, time
+from django.test import override_settings
+
+class PaddleWebhookTests(TestCase):
+    @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret")
+    def test_signed_subscription_event_grants_plan_and_is_idempotent(self):
+        user = User.objects.create(email="paddle@example.com", password_hash="unused", plan="free")
+        payload = {
+            "event_id": "evt_test_001",
+            "event_type": "subscription.created",
+            "data": {
+                "id": "sub_paddle_test_001",
+                "customer_id": "ctm_test_001",
+                "status": "active",
+                "custom_data": {"user_id": str(user.id), "plan": "pro"},
+                "current_billing_period": {"starts_at": "2026-12-01T00:00:00Z", "ends_at": "2027-01-01T00:00:00Z"},
+            },
+        }
+        raw = json.dumps(payload).encode("utf-8")
+        timestamp = str(int(time.time()))
+        digest = hmac.new(b"test-webhook-secret", timestamp.encode() + b":" + raw, hashlib.sha256).hexdigest()
+        header = f"ts={timestamp};h1={digest}"
+        client = APIClient()
+        first = client.generic("POST", "/api/v1/auth/billing/paddle/webhook", raw, content_type="application/json", HTTP_PADDLE_SIGNATURE=header)
+        self.assertEqual(first.status_code, 200)
+        user.refresh_from_db()
+        self.assertEqual(user.plan, "pro")
+        duplicate = client.generic("POST", "/api/v1/auth/billing/paddle/webhook", raw, content_type="application/json", HTTP_PADDLE_SIGNATURE=header)
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertEqual(BillingWebhookEvent.objects.filter(pk="evt_test_001").count(), 1)
+
+    @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret")
+    def test_invalid_webhook_signature_is_rejected(self):
+        client = APIClient()
+        response = client.generic("POST", "/api/v1/auth/billing/paddle/webhook", b"{}", content_type="application/json", HTTP_PADDLE_SIGNATURE="ts=1;h1=invalid")
+        self.assertEqual(response.status_code, 401)
+
+from unittest.mock import patch
+
+class PaddleCheckoutTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(email="checkout@example.com", password_hash="unused", plan="free")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
+    @patch("accounts.views.paddle_request")
+    def test_monthly_checkout_returns_trusted_paddle_url(self, request):
+        request.return_value = {"data": {"checkout": {"url": "https://checkout.paddle.com/checkout/test"}}}
+        response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["checkout_url"], "https://checkout.paddle.com/checkout/test")
+        request.assert_called_once()
+
+    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
+    @patch("accounts.views.paddle_request")
+    def test_checkout_rejects_untrusted_redirect_hosts(self, request):
+        request.return_value = {"data": {"checkout": {"url": "https://attacker.example/checkout"}}}
+        response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly"}, format="json")
+        self.assertEqual(response.status_code, 502)
+
+    def test_pro_user_cannot_create_duplicate_checkout(self):
+        self.user.plan = "pro"
+        self.user.save(update_fields=["plan"])
+        response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly"}, format="json")
+        self.assertEqual(response.status_code, 409)

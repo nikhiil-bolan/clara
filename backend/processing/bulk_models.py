@@ -29,6 +29,7 @@ class BulkFile(models.Model):
     operation = models.CharField(max_length=16, default='detect')
     document = models.ForeignKey('documents.Document', null=True, blank=True, on_delete=models.SET_NULL)
     extracted_characters = models.PositiveIntegerField(default=0)
+    retry_count = models.PositiveSmallIntegerField(default=0)
     result_text = models.TextField(null=True, blank=True)
     result_metadata = models.JSONField(null=True, blank=True)
     error_message = models.TextField(null=True, blank=True)

@@ -24,6 +24,12 @@ def count_words(value: str) -> int:
 class GuestAIThrottle(ScopedRateThrottle):
     scope = "guest_ai"
 
+class AuthenticatedProcessingThrottle(ScopedRateThrottle):
+    scope = "authenticated_processing"
+
+class ProcessingReadThrottle(ScopedRateThrottle):
+    scope = "processing_read"
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -31,7 +37,7 @@ class GuestAIThrottle(ScopedRateThrottle):
 def guest_process(request):
     feature = request.data.get("feature")
     input_text = request.data.get("input_text")
-    if feature not in {"ai_detector", "ai_remover", "human_language_rewrite"}:
+    if feature not in {"ai_detector", "ai_remover", "human_language_rewrite", "vocabulary_enhance"}:
         return Response({"detail": "Choose a supported CLARA operation."}, status=400)
     if not isinstance(input_text, str) or not input_text.strip():
         return Response({"detail": "Enter text before starting the operation."}, status=400)
@@ -55,11 +61,11 @@ def guest_process(request):
     })
 
 
-# ScopedRateThrottle reads this attribute from the view before entering the handler.
 guest_process.throttle_scope = "guest_ai"
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
+@throttle_classes([AuthenticatedProcessingThrottle])
 def create_job(request):
     if request.method == "GET":
         qs = ProcessingJob.objects.filter(document__owner=request.user)
@@ -98,6 +104,7 @@ def create_job(request):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
+@throttle_classes([ProcessingReadThrottle])
 def get_job(request, job_id):
     job = ProcessingJob.objects.filter(pk=job_id, document__owner=request.user).first()
     if job is None:

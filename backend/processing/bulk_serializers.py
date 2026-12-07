@@ -4,7 +4,7 @@ from .bulk_models import BulkBatch, BulkFile
 class BulkFileSerializer(serializers.ModelSerializer):
     class Meta:
         model = BulkFile
-        fields = ['id','document_id','original_name','relative_path','status','operation','extracted_characters','result_text','result_metadata','error_message','created_at','completed_at']
+        fields = ['id','document_id','original_name','relative_path','status','operation','extracted_characters','retry_count','result_text','result_metadata','error_message','created_at','completed_at']
 
 class BulkBatchSerializer(serializers.ModelSerializer):
     files = BulkFileSerializer(many=True, read_only=True)

@@ -2,19 +2,54 @@ import io, json, os, zipfile, stat, re
 from django.core.files.base import ContentFile
 from django.http import HttpResponse
 from django.db import transaction
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.throttling import ScopedRateThrottle
 from .bulk_models import BulkBatch, BulkFile
 from .bulk_serializers import BulkBatchSerializer
 from .bulk_tasks import run_bulk_file, run_bulk_humanize, refresh_batch
+
+class BulkSubmitThrottle(ScopedRateThrottle):
+    scope = "bulk_submit"
+
+class BulkRetryThrottle(ScopedRateThrottle):
+    scope = "bulk_retry"
+
+class BulkReadThrottle(ScopedRateThrottle):
+    scope = "bulk_read"
 
 ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
 MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
 
 
+def validate_file_signature(filename, data):
+    ext = os.path.splitext(filename)[1].lower()
+    if ext == '.pdf' and not data.startswith(b'%PDF-'):
+        raise ValueError(f'{filename}: file content does not match the PDF extension.')
+    if ext == '.rtf' and not data.lstrip().startswith(b'{\\rtf'):
+        raise ValueError(f'{filename}: file content does not match the RTF extension.')
+    if ext == '.docx':
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                names = set(archive.namelist())
+                if '[Content_Types].xml' not in names or 'word/document.xml' not in names:
+                    raise ValueError(f'{filename}: invalid DOCX document structure.')
+                infos = archive.infolist()
+                if len(infos) > 5000 or sum(info.file_size for info in infos) > 100 * 1024 * 1024:
+                    raise ValueError(f'{filename}: DOCX archive expands beyond the permitted safety limits.')
+                for info in infos:
+                    if info.file_size and (info.compress_size == 0 or info.file_size / info.compress_size > 100):
+                        raise ValueError(f'{filename}: DOCX contains a suspicious compression ratio.')
+        except zipfile.BadZipFile as exc:
+            raise ValueError(f'{filename}: invalid DOCX archive.') from exc
+    if ext in ('.txt', '.md'):
+        try: data.decode('utf-8-sig')
+        except UnicodeDecodeError as exc: raise ValueError(f'{filename}: text file must use UTF-8 encoding.') from exc
+
 def extracted_word_count(filename, data):
+    validate_file_signature(filename, data)
     ext = os.path.splitext(filename)[1].lower()
     stream = io.BytesIO(data)
     if ext in ('.txt', '.md'):
@@ -44,6 +79,8 @@ def clean_path(value):
     raw = str(value or '').replace('\\', '/')
     if raw.startswith('/') or re.match(r'^[A-Za-z]:', raw):
         raise ValueError('Absolute file paths are not permitted.')
+    if any(ord(char) < 32 for char in raw):
+        raise ValueError('File paths cannot contain control characters.')
     parts = [p for p in raw.split('/') if p not in ('', '.')]
     if not parts or any(p == '..' for p in parts):
         raise ValueError('File paths containing parent-directory traversal are not permitted.')
@@ -55,9 +92,16 @@ def clean_path(value):
 def collect_uploads(request):
     entries=[]; total=0; seen=set()
     raw_paths=request.data.get('relative_paths')
-    try: paths=json.loads(raw_paths) if raw_paths else []
-    except Exception: paths=[]
     uploads=request.FILES.getlist('files')
+    if raw_paths:
+        try:
+            paths=json.loads(raw_paths)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('Folder upload paths are invalid. Please select the files again.') from exc
+        if not isinstance(paths, list) or len(paths) != len(uploads) or any(not isinstance(path, str) for path in paths):
+            raise ValueError('Folder upload paths do not match the selected files. Please select the files again.')
+    else:
+        paths=[]
     for index, uploaded in enumerate(uploads):
         path=clean_path(paths[index] if index < len(paths) else uploaded.name)
         ext=os.path.splitext(path)[1].lower()
@@ -97,6 +141,7 @@ def collect_uploads(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkSubmitThrottle])
 def create_bulk_batch(request):
     action=request.data.get('action','detect')
     if action not in ('detect','humanize','both'): return Response({'detail':'Action must be detect, humanize or both.'},status=400)
@@ -127,8 +172,50 @@ def create_bulk_batch(request):
     batch.refresh_from_db()
     return Response(BulkBatchSerializer(batch).data,status=202)
 
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@throttle_classes([BulkRetryThrottle])
+def retry_bulk_file(request, batch_id, file_id):
+    if request.user.plan != 'pro':
+        return Response({'detail': 'Bulk retries require an active Pro plan.'}, status=403)
+    with transaction.atomic():
+        batch = BulkBatch.objects.select_for_update().filter(pk=batch_id, owner=request.user).first()
+        if batch is None:
+            return Response({'detail': 'Bulk batch not found.'}, status=404)
+        item = batch.files.select_for_update().filter(pk=file_id).first()
+        if item is None:
+            return Response({'detail': 'File not found in this batch.'}, status=404)
+        if item.status != 'failed':
+            return Response({'detail': 'Only failed files can be retried.'}, status=409)
+        if item.retry_count >= 3:
+            return Response({'detail': 'This file has reached the maximum of 3 retry attempts. Review the failure explanation or upload the corrected file as a new batch.'}, status=429)
+        item.status = 'queued'
+        item.retry_count += 1
+        item.error_message = None
+        item.completed_at = None
+        item.result_text = None
+        item.result_metadata = None
+        item.save(update_fields=['status', 'retry_count', 'error_message', 'completed_at', 'result_text', 'result_metadata'])
+    try:
+        if item.operation == 'humanize' and item.document_id:
+            run_bulk_humanize.delay(str(item.id))
+        else:
+            run_bulk_file.delay(str(item.id))
+    except Exception:
+        item.status = 'failed'
+        item.error_message = 'Processing queue unavailable. Start the worker and retry later.'
+        item.save(update_fields=['status', 'error_message'])
+        refresh_batch(batch.id)
+        return Response({'detail': item.error_message}, status=503)
+    refresh_batch(batch.id)
+    batch.refresh_from_db()
+    return Response(BulkBatchSerializer(batch).data, status=202)
+
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkReadThrottle])
 def get_bulk_batch(request,batch_id):
     batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
@@ -136,15 +223,19 @@ def get_bulk_batch(request,batch_id):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkRetryThrottle])
 def humanize_bulk_files(request,batch_id):
+    if request.user.plan != 'pro': return Response({'detail':'Bulk processing requires an active Pro plan.'},status=403)
     batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
     ids=request.data.get('file_ids')
     if not isinstance(ids,list) or not ids: return Response({'detail':'Select at least one file to humanize.'},status=400)
+    if len(ids) > MAX_FILES or any(not isinstance(value, str) for value in ids) or len(set(ids)) != len(ids):
+        return Response({'detail':'The selected file list is invalid or contains duplicates.'},status=400)
     items=list(batch.files.filter(id__in=ids,status='completed',document__isnull=False))
-    if len(items)!=len(set(str(x) for x in ids)): return Response({'detail':'One or more selected files are unavailable or not ready.'},status=400)
+    if len(items)!=len(ids): return Response({'detail':'One or more selected files are unavailable or not ready.'},status=400)
     for item in items:
-        item.status='queued'; item.operation='humanize'; item.error_message=None; item.save(update_fields=['status','operation','error_message'])
+        item.status='queued'; item.operation='humanize'; item.error_message=None; item.completed_at=None; item.result_text=None; item.save(update_fields=['status','operation','error_message','completed_at','result_text'])
         try: run_bulk_humanize.delay(str(item.id))
         except Exception:
             item.status='failed'; item.error_message='Processing queue unavailable.'; item.save(update_fields=['status','error_message'])
@@ -154,20 +245,28 @@ def humanize_bulk_files(request,batch_id):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkReadThrottle])
 def download_bulk_results(request,batch_id):
     batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
     output=io.BytesIO(); count=0
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
-        for item in batch.files.filter(status='completed'):
+        for item in batch.files.filter(status__in=['completed', 'failed']):
             safe=clean_path(item.relative_path)
             base=os.path.splitext(safe)[0]
             metadata = item.result_metadata or {}
             if metadata.get('detection') is not None or item.operation in ('detect', 'both'):
-                archive.writestr(base+'_report.txt', json.dumps(metadata.get('detection') or metadata, indent=2))
+                archive.writestr(base+'_report.json', json.dumps(metadata.get('detection') or {'status': item.status, 'error_message': item.error_message, 'stage_errors': metadata.get('stage_errors', {})}, indent=2))
                 count += 1
             if item.result_text and (metadata.get('humanization') is not None or item.operation in ('humanize', 'both')):
                 archive.writestr(base+'_humanized.txt', item.result_text)
+                count += 1
+            if item.status == 'failed' and item.error_message:
+                archive.writestr(base+'_failure.txt', item.error_message)
+                count += 1
+            review = (metadata.get('humanization') or {}).get('preservation_review')
+            if review is not None:
+                archive.writestr(base+'_quality_review.json', json.dumps(review, indent=2))
                 count += 1
         if not count: return Response({'detail':'No downloadable text results are available yet.'},status=409)
     response=HttpResponse(output.getvalue(),content_type='application/zip')

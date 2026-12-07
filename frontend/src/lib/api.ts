@@ -29,19 +29,26 @@ export function getStoredUser(): ClaraUser | null {
   try { const raw = localStorage.getItem("clara_user"); return raw ? JSON.parse(raw) as ClaraUser : null; } catch { return null; }
 }
 
+let refreshInFlight: Promise<boolean> | null = null;
+
 async function refreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
   const refresh_token = getRefreshToken();
   if (!refresh_token) return false;
-  try {
-    const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ refresh_token }), cache: "no-store",
-    });
-    if (!response.ok) { clearTokens(); return false; }
-    const data = await response.json() as TokenResponse;
-    saveTokens(data);
-    return true;
-  } catch { return false; }
+  refreshInFlight = (async () => {
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ refresh_token }), cache: "no-store",
+      });
+      if (!response.ok) { clearTokens(); return false; }
+      const data = await response.json() as TokenResponse;
+      saveTokens(data);
+      return true;
+    } catch { return false; }
+  })();
+  try { return await refreshInFlight; }
+  finally { refreshInFlight = null; }
 }
 
 export async function api<T = void>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -85,7 +92,7 @@ export const authApi = {
   login: (email: string, password: string) => api<TokenResponse>("/api/v1/auth/login", { method: "POST", auth: false, body: { email, password } }),
   register: (email: string, password: string, display_name: string) => api<TokenResponse>("/api/v1/auth/register", { method: "POST", auth: false, body: { email, password, display_name: display_name || null } }),
   me: () => api<ClaraUser>("/api/v1/auth/me"),
-  logout: () => api<void>("/api/v1/auth/logout", { method: "POST", body: { refresh_token: getRefreshToken() } }),
+  logout: () => api<void>("/api/v1/auth/logout", { method: "POST" }),
 };
 
 export async function uploadFiles<T>(path: string, form: FormData): Promise<T> {

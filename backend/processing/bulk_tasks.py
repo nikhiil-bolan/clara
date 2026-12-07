@@ -6,7 +6,7 @@ from django.core.files.storage import default_storage
 from django.utils import timezone
 from django.db import transaction
 from .bulk_models import BulkBatch, BulkFile
-from documents.models import Document
+from documents.models import Document, DocumentVersion
 from services.feature_pipeline import run_feature
 
 logger = logging.getLogger("clara.bulk")
@@ -69,44 +69,58 @@ def refresh_batch(batch_id):
 @shared_task(name="processing.run_bulk_file")
 def run_bulk_file(file_id):
     item = BulkFile.objects.select_related("batch", "batch__owner").filter(pk=file_id).first()
-    if not item or item.status != "queued":
+    if not item:
         return
+    claimed = BulkFile.objects.filter(pk=file_id, status="queued").update(status="extracting")
+    if not claimed:
+        return
+    item.refresh_from_db()
     try:
-        item.status = "extracting"
-        item.save(update_fields=["status"])
         source = extract_text(item.file.name, item.original_name)
         with transaction.atomic():
-            doc = Document.objects.create(
-                owner=item.batch.owner,
-                title=item.original_name[:240],
-                original_text=source,
-                current_text=source,
-                character_count=len(source),
-            )
+            doc = item.document
+            if doc is None:
+                doc = Document.objects.create(
+                    owner=item.batch.owner,
+                    title=item.original_name[:240],
+                    original_text=source,
+                    current_text=source,
+                    character_count=len(source),
+                )
+                DocumentVersion.objects.create(document=doc, version_number=1, title=doc.title, content=source, character_count=len(source))
+            elif not doc.versions.exists():
+                DocumentVersion.objects.create(document=doc, version_number=1, title=doc.title, content=doc.current_text or source, character_count=doc.character_count)
             item.document = doc
             item.extracted_characters = len(source)
             item.status = "processing"
             item.save(update_fields=["document", "extracted_characters", "status"])
 
+        detector_metadata = None
+        humanizer_metadata = None
+        output = None
+        stage_errors = {}
         if item.batch.action in ("detect", "both"):
-            _, detector_metadata = asyncio.run(run_feature("ai_detector", source))
-        else:
-            detector_metadata = None
-
+            try:
+                _, detector_metadata = asyncio.run(run_feature("ai_detector", source))
+            except Exception as exc:
+                stage_errors["detection"] = str(exc)[:500]
         if item.batch.action in ("humanize", "both"):
-            output, humanizer_metadata = asyncio.run(run_feature("ai_remover", source))
+            try:
+                output, humanizer_metadata = asyncio.run(run_feature("ai_remover", source))
+            except Exception as exc:
+                stage_errors["humanization"] = str(exc)[:500]
         else:
-            output, humanizer_metadata = None, None
-
+            output = None
         item.result_text = output
         item.result_metadata = {
             "requested_action": item.batch.action,
             "detection": detector_metadata,
             "humanization": humanizer_metadata,
+            "stage_errors": stage_errors,
         }
-        item.status = "completed"
+        item.status = "failed" if stage_errors else "completed"
         item.completed_at = timezone.now()
-        item.error_message = None
+        item.error_message = "; ".join(f"{stage.title()} failed: {message}" for stage, message in stage_errors.items()) or None
         item.save(update_fields=["result_text", "result_metadata", "status", "completed_at", "error_message"])
     except Exception as exc:
         logger.exception("Bulk file %s failed", file_id)
@@ -123,12 +137,12 @@ def run_bulk_humanize(file_id):
     item = BulkFile.objects.select_related("batch", "batch__owner").filter(pk=file_id).first()
     if not item or not item.document_id:
         return
+    claimed = BulkFile.objects.filter(pk=file_id, status="queued").update(status="processing", operation="humanize", error_message=None)
+    if not claimed:
+        return
+    item.refresh_from_db()
     try:
         source = item.document.current_text or ""
-        item.status = "processing"
-        item.operation = "humanize"
-        item.error_message = None
-        item.save(update_fields=["status", "operation", "error_message"])
         output, metadata = asyncio.run(run_feature("ai_remover", source))
         item.result_text = output
         previous_metadata = item.result_metadata or {}
