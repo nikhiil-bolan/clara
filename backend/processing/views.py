@@ -31,7 +31,7 @@ class GuestAIThrottle(ScopedRateThrottle):
 def guest_process(request):
     feature = request.data.get("feature")
     input_text = request.data.get("input_text")
-    if feature not in {"ai_detector", "ai_remover", "human_language_rewrite"}:
+    if feature not in {"ai_detector", "ai_remover", "human_language_rewrite", "vocabulary_enhance"}:
         return Response({"detail": "Choose a supported CLARA operation."}, status=400)
     if not isinstance(input_text, str) or not input_text.strip():
         return Response({"detail": "Enter text before starting the operation."}, status=400)
