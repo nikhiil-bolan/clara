@@ -136,6 +136,11 @@ class SemanticReviewerTests(SimpleTestCase):
         self.assertEqual(result["coverage"], "full")
 
     @patch("services.model_gateway.claude_message", new_callable=AsyncMock)
+    def test_rejects_string_boolean_review_flags(self, claude):
+        claude.return_value = '{"meaning_status":"preserved","factual_status":"consistent","review_required":"false","changed_facts":[],"notes":"Looks fine."}'
+        with self.assertRaises(Exception):
+            async_to_sync(evaluate_preservation)("Source text.", "Revised text.")
+    @patch("services.model_gateway.claude_message", new_callable=AsyncMock)
     def test_long_text_is_marked_as_partial_review(self, claude):
         claude.return_value = '{"meaning_status":"preserved","factual_status":"consistent","review_required":false,"changed_facts":[],"notes":"Reviewed supplied excerpt."}'
         result = async_to_sync(evaluate_preservation)("x" * 40001, "y" * 40001)
