@@ -235,7 +235,7 @@ export default function Home() {
 
   async function runOperation(operation: "detect" | "humanize" | "rewrite" | "vocabulary") {
     if (!text.trim()) return;
-    if (wordCount > wordLimit) { setNotice(`Your ${user?.plan === "pro" ? "Pro" : "Free"} plan allows ${wordLimit.toLocaleString()} words per operation. This text contains ${wordCount.toLocaleString()} words.`); return; }
+    if (wordCount > wordLimit) { setNotice(`Your ${user?.plan === "plus" ? "Plus" : user?.plan === "pro" ? "Pro" : "Free"} plan allows ${wordLimit.toLocaleString()} words per operation. This text contains ${wordCount.toLocaleString()} words.`); return; }
     setBusy(true); setNotice(""); setResultNotice(""); setJob(null); setLastOperation(operation);
     try {
       let documentId = activeDocumentId;
@@ -324,7 +324,7 @@ export default function Home() {
     event.target.value = "";
   }
 
-  const wordLimit = user?.plan === "pro" ? 5000 : 700;
+  const wordLimit = user?.plan === "plus" ? (accountUsage?.words_per_operation || 700) : user?.plan === "pro" ? 5000 : 700;
   const wordCount = useMemo(() => text.trim() ? text.trim().split(/\s+/).length : 0, [text]);
 
   const fileStats = useMemo(() => ({
