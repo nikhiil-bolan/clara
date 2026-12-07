@@ -48,8 +48,12 @@ export default function Home() {
   const [selectedTool, setSelectedTool] = useState<"detect" | "humanize" | "rewrite" | "vocabulary">("detect");
   const [documentName, setDocumentName] = useState("Untitled document");
   const [text, setText] = useState("");
-  const [documents, setDocuments] = useState<ClaraDocument[]>([]);\n  const [documentsTotal, setDocumentsTotal] = useState(0);
-  const [libraryOpen, setLibraryOpen] = useState(false);\n  const [versionHistory, setVersionHistory] = useState<DocumentVersionItem[]>([]);\n  const [versionsOpen, setVersionsOpen] = useState(false);\n  const [versionsBusy, setVersionsBusy] = useState(false);
+  const [documents, setDocuments] = useState<ClaraDocument[]>([]);
+  const [documentsTotal, setDocumentsTotal] = useState(0);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [versionHistory, setVersionHistory] = useState<DocumentVersionItem[]>([]);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versionsBusy, setVersionsBusy] = useState(false);
   const [documentQuery, setDocumentQuery] = useState("");
   const [renamingDocumentId, setRenamingDocumentId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
