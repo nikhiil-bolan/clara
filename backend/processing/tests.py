@@ -122,3 +122,22 @@ class BulkFailureDownloadTests(TestCase):
             names = archive.namelist()
             self.assertIn("draft_failure.txt", names)
             self.assertIn("Claude request timed out.", archive.read("draft_failure.txt").decode("utf-8"))
+
+from services.model_gateway import evaluate_preservation
+
+class SemanticReviewerTests(SimpleTestCase):
+    @patch("services.model_gateway.claude_message", new_callable=AsyncMock)
+    def test_parses_structured_semantic_review(self, claude):
+        claude.return_value = '{"meaning_status":"preserved","factual_status":"consistent","review_required":false,"changed_facts":[],"notes":"No material changes found."}'
+        result = async_to_sync(evaluate_preservation)("Source text.", "Revised text.")
+        self.assertEqual(result["meaning_status"], "preserved")
+        self.assertEqual(result["factual_status"], "consistent")
+        self.assertFalse(result["review_required"])
+        self.assertEqual(result["coverage"], "full")
+
+    @patch("services.model_gateway.claude_message", new_callable=AsyncMock)
+    def test_long_text_is_marked_as_partial_review(self, claude):
+        claude.return_value = '{"meaning_status":"preserved","factual_status":"consistent","review_required":false,"changed_facts":[],"notes":"Reviewed supplied excerpt."}'
+        result = async_to_sync(evaluate_preservation)("x" * 40001, "y" * 40001)
+        self.assertEqual(result["coverage"], "partial")
+        self.assertTrue(result["review_required"])
