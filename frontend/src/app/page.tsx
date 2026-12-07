@@ -135,7 +135,7 @@ export default function Home() {
           <div className="demo-card-heading"><div><span className="demo-spark">✳</span><div><strong>Try the CLARA workspace</strong><small>A quick preview, right here on the page</small></div></div><span className="free-tag">FREE PREVIEW</span></div>
           <div className="demo-tool-tabs" role="group" aria-label="Choose a writing tool">
             {(["ai_detector", "ai_remover", "human_language_rewrite", "vocabulary_enhance"] as GuestFeature[]).map((item, index) => (
-              <button key={item} type="button" className={feature === item ? "demo-tab selected" : "demo-tab"} onClick={() => { setFeature(item); setResult(null); setError(""); }}><span>{["⌕", "↝", "Aa", "Aa"][index]}</span>{featureNames[item]}</button>
+              <button key={item} type="button" aria-pressed={feature === item} className={feature === item ? "demo-tab selected" : "demo-tab"} onClick={() => { setFeature(item); setResult(null); setError(""); }}><span>{["⌕", "↝", "Aa", "Aa"][index]}</span>{featureNames[item]}</button>
             ))}
           </div>
           <label className="demo-input-label" htmlFor="guest-writing">YOUR TEXT <span>{words} / 250 WORDS</span></label>
