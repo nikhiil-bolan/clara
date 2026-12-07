@@ -146,3 +146,28 @@ class SemanticReviewerTests(SimpleTestCase):
         result = async_to_sync(evaluate_preservation)("x" * 40001, "y" * 40001)
         self.assertEqual(result["coverage"], "partial")
         self.assertTrue(result["review_required"])
+
+from documents.models import Document
+
+class ProcessingAccessAndLimitsTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create(email="job-owner@example.com", password_hash="unused", plan="free")
+        self.other = User.objects.create(email="job-other@example.com", password_hash="unused", plan="free")
+        self.document = Document.objects.create(owner=self.owner, title="Source", original_text="Source text", current_text="Source text", character_count=11)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.owner)
+
+    def test_cannot_create_job_for_another_users_document(self):
+        response = self.client.post("/api/v1/processing/jobs", {"feature": "ai_detector", "document_id": str(Document.objects.create(owner=self.other, title="Private", current_text="secret").id), "input_text": "secret"}, format="json")
+        self.assertEqual(response.status_code, 404)
+
+    def test_free_word_limit_is_enforced_before_queueing(self):
+        response = self.client.post("/api/v1/processing/jobs", {"feature": "vocabulary_enhance", "document_id": str(self.document.id), "input_text": "word " * 701}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("700 words", response.data["detail"])
+
+    def test_other_user_cannot_read_processing_job(self):
+        job = ProcessingJob.objects.create(document=self.document, feature="ai_detector", status="failed", input_text="source")
+        self.client.force_authenticate(user=self.other)
+        response = self.client.get(f"/api/v1/processing/jobs/{job.id}")
+        self.assertEqual(response.status_code, 404)
