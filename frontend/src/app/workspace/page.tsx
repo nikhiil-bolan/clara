@@ -34,6 +34,8 @@ export default function Home() {
   const [documents, setDocuments] = useState<ClaraDocument[]>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [documentQuery, setDocumentQuery] = useState("");
+  const [renamingDocumentId, setRenamingDocumentId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [resultNotice, setResultNotice] = useState("");
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -151,12 +153,13 @@ export default function Home() {
   }
 
   async function renameDocument(document: ClaraDocument) {
-    const nextTitle = window.prompt("Rename document", document.title)?.trim();
-    if (!nextTitle || nextTitle === document.title) return;
+    const nextTitle = renameDraft.trim();
+    if (!nextTitle || nextTitle === document.title) { setRenamingDocumentId(null); setRenameDraft(""); return; }
     try {
       const updated = await api<ClaraDocument>(`/api/v1/documents/${document.id}`, { method: "PATCH", body: { title: nextTitle } });
       setDocuments((items) => items.map((item) => item.id === document.id ? { ...item, ...updated } : item));
       if (activeDocumentId === document.id) setDocumentName(updated.title);
+      setRenamingDocumentId(null); setRenameDraft("");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not rename document."); }
   }
 
@@ -328,7 +331,7 @@ export default function Home() {
     </section>
 
     {libraryOpen && <div className="overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setLibraryOpen(false); }}><section className="dialog library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-title"><div className="dialog-header"><div><p className="eyebrow">WORKSPACE</p><h2 id="library-title">Your documents</h2></div><button className="icon-button" onClick={() => setLibraryOpen(false)} aria-label="Close"><Icon name="x"/></button></div>
-      {loadingDocs ? <div className="dialog-empty">Loading documents…</div> : documents.length ? <><label className="library-search"><Icon name="search"/><input value={documentQuery} onChange={(event) => setDocumentQuery(event.target.value)} placeholder="Search your documents" aria-label="Search documents"/></label>{filteredDocuments.length ? <div className="document-list">{filteredDocuments.map((doc) => <div className="document-row" key={doc.id}><button className="document-open" onClick={() => void openDocument(doc)}><strong>{doc.title}</strong><small>{doc.character_count.toLocaleString()} characters · Updated {new Date(doc.updated_at).toLocaleString()}</small></button><button className="text-button" onClick={() => void renameDocument(doc)}>Rename</button><button className="text-button" onClick={() => void deleteDocument(doc.id)}>Delete</button></div>)}</div> : <div className="dialog-empty">No documents match that search.</div>}</> : <div className="dialog-empty"><Icon name="files"/><strong>No saved documents yet.</strong><p>When you run detection or humanization, your source text is saved here automatically.</p></div>}
+      {loadingDocs ? <div className="dialog-empty">Loading documents…</div> : documents.length ? <><label className="library-search"><Icon name="search"/><input value={documentQuery} onChange={(event) => setDocumentQuery(event.target.value)} placeholder="Search your documents" aria-label="Search documents"/></label>{filteredDocuments.length ? <div className="document-list">{filteredDocuments.map((doc) => <div className="document-row" key={doc.id}>{renamingDocumentId === doc.id ? <form className="document-rename-form" onSubmit={(event) => { event.preventDefault(); void renameDocument(doc); }}><input aria-label="New document title" value={renameDraft} onChange={(event) => setRenameDraft(event.target.value)} maxLength={240} autoFocus/><button className="text-button" type="submit" disabled={!renameDraft.trim()}>Save</button><button className="text-button" type="button" onClick={() => { setRenamingDocumentId(null); setRenameDraft(""); }}>Cancel</button></form> : <><button className="document-open" onClick={() => void openDocument(doc)}><strong>{doc.title}</strong><small>{doc.character_count.toLocaleString()} characters · Updated {new Date(doc.updated_at).toLocaleString()}</small></button><button className="text-button" onClick={() => { setRenamingDocumentId(doc.id); setRenameDraft(doc.title); }}>Rename</button><button className="text-button" onClick={() => void deleteDocument(doc.id)}>Delete</button></>}</div>)}</div> : <div className="dialog-empty">No documents match that search.</div>}</> : <div className="dialog-empty"><Icon name="files"/><strong>No saved documents yet.</strong><p>When you run detection or humanization, your source text is saved here automatically.</p></div>}
       <div className="dialog-footer"><button className="button button-secondary" onClick={() => void loadDocuments()}>Refresh</button><button className="button button-primary" onClick={() => setLibraryOpen(false)}>Close</button></div></section></div>}
   </main>;
 }
