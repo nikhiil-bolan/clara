@@ -2,7 +2,7 @@
 from typing import Any
 
 from services.model_gateway import (
-    ModelGatewayError, detect_text, generate_text,
+    ModelGatewayError, detect_text, evaluate_preservation, generate_text,
 )
 
 MAX_OUTPUT_MULTIPLIER = 4
@@ -40,12 +40,18 @@ async def run_feature(feature: str, text: str) -> tuple[str | None, dict[str, An
         label = raw["label"]
         ai = float(raw["ai_probability"])
         human = float(raw["human_probability"])
+        confidence = raw.get("confidence", "low")
+        if abs(ai - human) < 0.20 or confidence == "low":
+            label = "uncertain"
+            confidence = "low"
         metadata = {
             "label": label,
             "ai_probability": ai,
             "human_probability": human,
             "model_version": raw["model_version"],
-            "confidence": raw.get("confidence", "low"),
+            "confidence": confidence,
+            "score_type": "uncalibrated_heuristic_estimate",
+            "uncertainty_notice": "Scores are not calibrated probabilities and cannot establish authorship.",
             "interpretation": (
                 "Heuristic language-pattern assessment only. Claude cannot verify "
                 "authorship; this result is not proof and may be wrong."
@@ -65,10 +71,15 @@ async def run_feature(feature: str, text: str) -> tuple[str | None, dict[str, An
         raise ValueError(f"Unsupported CLARA feature: {feature}")
 
     clean = _validate_text_output(text, output)
+    try:
+        preservation = await evaluate_preservation(text, clean)
+    except Exception as exc:
+        preservation = {"meaning_status": "uncertain", "factual_status": "uncertain", "review_required": True, "changed_facts": [], "notes": "Automated preservation review was unavailable. Compare the revised text with the original.", "method": "review_unavailable", "is_calibrated": False}
     return clean, {
         "feature": feature,
         "provider": "anthropic",
         "model": "configured_claude_model",
         "meaning_preservation_requested": True,
+        "preservation_review": preservation,
         "disclaimer": "Review the result before relying on it; automated rewriting can alter nuance.",
     }
