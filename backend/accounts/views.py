@@ -8,7 +8,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import APIException
 from rest_framework.throttling import ScopedRateThrottle
-from .models import User, AuthSession, Subscription
+from django.views.decorators.csrf import csrf_exempt
+from django.http import JsonResponse
+import hashlib, json
+from .models import User, AuthSession, Subscription, BillingWebhookEvent
+from .billing import paddle_request, process_paddle_event, verify_paddle_signature
 from .serializers import RegisterSerializer, LoginSerializer, RefreshSerializer, UserSerializer
 from .security import hash_password, verify_password, create_access_token, create_refresh_token, hash_refresh_token
 
@@ -16,6 +20,8 @@ class LoginThrottle(ScopedRateThrottle): scope = "auth_login"
 class RegisterThrottle(ScopedRateThrottle): scope = "auth_register"
 class RefreshThrottle(ScopedRateThrottle): scope = "auth_refresh"
 class LogoutThrottle(ScopedRateThrottle): scope = "auth_logout"
+class BillingCheckoutThrottle(ScopedRateThrottle): scope = "billing_checkout"
+class BillingPortalThrottle(ScopedRateThrottle): scope = "billing_portal"
 
 class Conflict(APIException): status_code = 409; default_detail = "An account with this email already exists"
 def issue_tokens(user):
@@ -115,4 +121,82 @@ def subscription_summary(request):
         "cancel_at_period_end": subscription.cancel_at_period_end,
         "billing_portal_enabled": False,
     })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@throttle_classes([BillingCheckoutThrottle])
+def create_billing_checkout(request):
+    interval = request.data.get("interval", "monthly")
+    if interval not in {"monthly", "annual"}:
+        return Response({"detail": "Choose monthly or annual billing."}, status=400)
+    price_id = settings.PADDLE_PRICE_PRO_MONTHLY if interval == "monthly" else settings.PADDLE_PRICE_PRO_ANNUAL
+    if not settings.PADDLE_API_KEY or not price_id:
+        return Response({"detail": "Paddle checkout is not configured for this billing interval yet."}, status=503)
+    try:
+        result = paddle_request("POST", "/transactions", {
+            "items": [{"price_id": price_id, "quantity": 1}],
+            "customer": {"email": request.user.email},
+            "custom_data": {"user_id": str(request.user.id), "plan": "pro", "billing_interval": interval},
+            "collection_mode": "automatic",
+        })
+        data = result.get("data") or {}
+        checkout_url = (data.get("checkout") or {}).get("url")
+        if not checkout_url:
+            return Response({"detail": "Paddle did not return a checkout URL. Check the Paddle default payment link and product configuration."}, status=502)
+        return Response({"checkout_url": checkout_url})
+    except RuntimeError as exc:
+        return Response({"detail": str(exc)}, status=502)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@throttle_classes([BillingPortalThrottle])
+def create_billing_portal(request):
+    subscription = request.user.subscriptions.filter(provider="paddle", status__in=["active", "trialing", "past_due"]).order_by("-created_at").first()
+    if subscription is None or not subscription.provider_customer_id:
+        return Response({"detail": "No active Paddle subscription is available to manage."}, status=404)
+    try:
+        result = paddle_request("POST", f"/customers/{subscription.provider_customer_id}/portal-sessions", {"subscription_ids": [subscription.provider_subscription_id]})
+        data = result.get("data") or {}
+        urls = data.get("urls") or {}
+        portal_url = (urls.get("general") or {}).get("overview")
+        if not portal_url:
+            return Response({"detail": "Paddle did not return a customer portal URL."}, status=502)
+        return Response({"portal_url": portal_url})
+    except RuntimeError as exc:
+        return Response({"detail": str(exc)}, status=502)
+
+
+@csrf_exempt
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def paddle_webhook(request):
+    raw = request.body
+    if len(raw) > 2 * 1024 * 1024:
+        return JsonResponse({"detail": "Webhook payload is too large."}, status=413)
+    signature = request.headers.get("Paddle-Signature", "")
+    if not verify_paddle_signature(raw, signature):
+        return JsonResponse({"detail": "Invalid webhook signature."}, status=401)
+    try:
+        event = json.loads(raw.decode("utf-8"))
+        event_id = event.get("event_id")
+        event_type = event.get("event_type", "unknown")
+        if not isinstance(event_id, str) or not event_id:
+            return JsonResponse({"detail": "Missing Paddle event ID."}, status=400)
+        digest = hashlib.sha256(raw).hexdigest()
+        with transaction.atomic():
+            existing = BillingWebhookEvent.objects.filter(pk=event_id).first()
+            if existing:
+                return JsonResponse({"received": True, "duplicate": True})
+            record = BillingWebhookEvent.objects.create(event_id=event_id, event_type=event_type, payload_sha256=digest)
+            process_paddle_event(event)
+            record.processed_at = timezone.now()
+            record.save(update_fields=["processed_at"])
+        return JsonResponse({"received": True})
+    except (ValueError, TypeError, UnicodeDecodeError) as exc:
+        return JsonResponse({"detail": "Invalid Paddle webhook payload."}, status=400)
+    except Exception:
+        # A 5xx response asks Paddle to retry; do not acknowledge an unprocessed event.
+        return JsonResponse({"detail": "Webhook processing failed. The event can be retried."}, status=500)
 
