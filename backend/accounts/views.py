@@ -104,7 +104,9 @@ def plan_catalog(request):
             {"id": "free", "name": "Free", "words_per_operation": 700, "bulk_processing": False, "price": None, "currency": None},
             {"id": "pro", "name": "Pro", "words_per_operation": 5000, "bulk_processing": True, "bulk_word_limit": 5000, "price": None, "currency": None},
         ],
-        "billing_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_CLIENT_TOKEN and settings.PADDLE_PRICE_PRO_MONTHLY),
+        "billing_enabled": bool(settings.PADDLE_API_KEY and (settings.PADDLE_PRICE_PRO_MONTHLY or settings.PADDLE_PRICE_PRO_ANNUAL)),
+        "monthly_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_PRICE_PRO_MONTHLY),
+        "annual_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_PRICE_PRO_ANNUAL),
         "message": "Checkout will be enabled after the payment provider, merchant account and published prices are configured.",
     })
 
