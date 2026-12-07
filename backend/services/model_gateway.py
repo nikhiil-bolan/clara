@@ -163,11 +163,11 @@ Return exactly one JSON object:
 Set review_required true if an important detail may have changed or cannot be verified.
 Do not invent discrepancies. This is an automated advisory review, not a guarantee."""
     partial = len(source) > 40000 or len(output) > 40000
-    review_input = "SOURCE:\\n" + source[:40000] + "\\n\\nREVISED TEXT:\\n" + output[:40000]
+    review_input = "SOURCE:\n" + source[:40000] + "\n\nREVISED TEXT:\n" + output[:40000]
     raw = await claude_message(system_prompt=prompt, user_text=review_input, temperature=0, max_tokens=900)
     try:
         cleaned = raw.strip()
-        if cleaned.startswith("```"): cleaned = cleaned.split("\\n", 1)[-1].rsplit("```", 1)[0].strip()
+        if cleaned.startswith("```"): cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
         data = json.loads(cleaned)
     except (ValueError, TypeError) as exc:
         raise ModelGatewayError("Semantic review returned invalid structured data.") from exc
@@ -180,4 +180,4 @@ Do not invent discrepancies. This is an automated advisory review, not a guarant
         raise ModelGatewayError("Semantic review returned invalid change details.")
     return {"meaning_status": data["meaning_status"], "factual_status": data["factual_status"],
             "review_required": bool(data.get("review_required", True)), "changed_facts": changed[:8],
-            "notes": str(data.get("notes", ""))[:1000], "method": "second_pass_claude_review", "is_calibrated": False, "coverage": "partial" if partial else "full", "review_required": bool(data.get("review_required", True)) or partial}
+            "notes": str(data.get("notes", ""))[:1000], "method": "second_pass_claude_review", "is_calibrated": False, "coverage": "partial" if partial else "full"}
