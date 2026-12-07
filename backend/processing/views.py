@@ -88,7 +88,7 @@ def create_job(request):
 
     plan = request.user.plan if request.user.plan in {"free", "pro", "plus"} else "free"
     limit = settings.CLARA_PLUS_WORD_LIMIT if plan == "plus" else WORD_LIMITS[plan]
-    if limit <= 0:
+    if limit <= 0 or (plan == "plus" and limit <= WORD_LIMITS["pro"]):
         return Response({"detail": "Your plan entitlements are not configured. Please contact support."}, status=503)
     words = count_words(data["input_text"])
     if words > limit:
