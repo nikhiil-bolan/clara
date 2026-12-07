@@ -7,7 +7,7 @@ CLARA has exactly three AI features:
 
 ## Current implementation baseline
 - Next.js / React / TypeScript frontend
-- FastAPI backend
+- Django backend
 - PostgreSQL for accounts, documents, versions and jobs
 - Redis-backed processing queue and worker
 - Anthropic Claude API for all three AI feature workflows
