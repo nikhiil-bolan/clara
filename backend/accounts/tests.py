@@ -17,6 +17,15 @@ class SessionBoundTokenTests(TestCase):
         from accounts.security import decode_access_token
         self.assertEqual(decode_access_token(token)["sid"], str(self.session.id))
 
+    def test_logout_revokes_current_access_session(self):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {create_access_token(self.user.id, self.session.id)}")
+        response = client.post("/api/v1/auth/logout")
+        self.assertEqual(response.status_code, 204)
+        self.session.refresh_from_db()
+        self.assertIsNotNone(self.session.revoked_at)
+        self.assertEqual(client.get("/api/v1/auth/me").status_code, 401)
+
     def test_revoked_session_is_not_accepted(self):
         self.session.revoked_at = timezone.now()
         self.session.save(update_fields=["revoked_at"])
