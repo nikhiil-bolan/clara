@@ -104,7 +104,7 @@ def plan_catalog(request):
             {"id": "free", "name": "Free", "words_per_operation": 700, "bulk_processing": False, "price": None, "currency": None},
             {"id": "pro", "name": "Pro", "words_per_operation": 5000, "bulk_processing": True, "bulk_word_limit": 5000, "price": None, "currency": None},
         ],
-        "billing_enabled": False,
+        "billing_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_CLIENT_TOKEN and settings.PADDLE_PRICE_PRO_MONTHLY),
         "message": "Checkout will be enabled after the payment provider, merchant account and published prices are configured.",
     })
 
@@ -119,7 +119,7 @@ def subscription_summary(request):
         "current_period_start": subscription.current_period_start,
         "current_period_end": subscription.current_period_end,
         "cancel_at_period_end": subscription.cancel_at_period_end,
-        "billing_portal_enabled": False,
+        "billing_portal_enabled": bool(settings.PADDLE_API_KEY and subscription.provider_customer_id),
     })
 
 
