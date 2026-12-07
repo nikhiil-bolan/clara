@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { getApiUrl } from "../lib/api";
 
 type Choice = "accepted" | "rejected";
 type GuestFeature = "ai_detector" | "ai_remover" | "human_language_rewrite" | "vocabulary_enhance";
@@ -51,7 +52,7 @@ export default function Home() {
     setResult(null);
     setBusy(true);
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000"}/api/v1/processing/jobs/guest`, {
+      const response = await fetch(getApiUrl("/api/v1/processing/jobs/guest"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ feature, input_text: text }),
