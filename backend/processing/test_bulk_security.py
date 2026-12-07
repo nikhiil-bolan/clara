@@ -57,7 +57,7 @@ class BulkResultRetentionTests(TestCase):
         document = Document.objects.create(owner=user, title="sample.txt", original_text="source", current_text="source", character_count=6)
         item = BulkFile.objects.create(
             batch=batch, original_name="sample.txt", relative_path="sample.txt",
-            document=document, status="completed", operation="both",
+            document=document, status="queued", operation="both",
             result_metadata={"detection": {"score": 0.91}},
         )
         with patch("processing.bulk_tasks.run_feature", new_callable=AsyncMock, return_value=("rewritten", {"provider": "test"})):
