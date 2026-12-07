@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.utils.dateparse import parse_datetime
+from django.utils import timezone
 
 from .models import Subscription
 from .subscriptions import sync_subscription_entitlement
@@ -76,7 +77,17 @@ def process_paddle_event(event):
         return
     custom = data.get("custom_data") or {}
     user_id = custom.get("user_id")
-    existing = Subscription.objects.filter(provider="paddle", provider_subscription_id=subscription_id).first()
+    occurred_at_raw = event.get("occurred_at")
+    occurred_at = parse_datetime(occurred_at_raw) if isinstance(occurred_at_raw, str) else None
+    if occurred_at is None or timezone.is_naive(occurred_at):
+        raise ValueError("Paddle subscription event is missing a valid occurred_at timestamp.")
+    existing = Subscription.objects.select_for_update().filter(
+        provider="paddle", provider_subscription_id=subscription_id
+    ).first()
+    # Paddle may deliver notifications out of order. Subscription.updated_at
+    # records the last accepted provider event time for Paddle subscriptions.
+    if existing and existing.updated_at and occurred_at <= existing.updated_at:
+        return
     if not user_id and existing:
         user_id = str(existing.user_id)
     if not user_id:
@@ -143,6 +154,7 @@ def process_paddle_event(event):
             "cancel_at_period_end": bool(data.get("scheduled_change") and data["scheduled_change"].get("action") == "cancel"),
         },
     )
+    Subscription.objects.filter(pk=subscription.pk).update(updated_at=occurred_at)
     sync_subscription_entitlement(subscription)
 
 
