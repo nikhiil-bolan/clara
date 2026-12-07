@@ -53,11 +53,8 @@ class AuthenticationFlowTests(TestCase):
 
     def test_logout_revokes_refresh_token(self):
         register = self.client.post("/api/v1/auth/register", self.register_payload, format="json")
-        response = self.client.post(
-            "/api/v1/auth/logout",
-            {"refresh_token": register.data["refresh_token"]},
-            format="json",
-        )
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {register.data['access_token']}")
+        response = self.client.post("/api/v1/auth/logout")
         self.assertEqual(response.status_code, 204)
         reused = self.client.post(
             "/api/v1/auth/refresh",
