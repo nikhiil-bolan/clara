@@ -6,11 +6,12 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.throttling import ScopedRateThrottle
 from .bulk_models import BulkBatch, BulkFile
 from .bulk_serializers import BulkBatchSerializer
 from .bulk_tasks import run_bulk_file, run_bulk_humanize, refresh_batch
 
-ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
+class BulkSubmitThrottle(ScopedRateThrottle):\n    scope = "bulk_submit"\n\nclass BulkRetryThrottle(ScopedRateThrottle):\n    scope = "bulk_retry"\n\nALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
 MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
 
 
@@ -97,6 +98,7 @@ def collect_uploads(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkSubmitThrottle])
 def create_bulk_batch(request):
     action=request.data.get('action','detect')
     if action not in ('detect','humanize','both'): return Response({'detail':'Action must be detect, humanize or both.'},status=400)
@@ -129,6 +131,7 @@ def create_bulk_batch(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([BulkRetryThrottle])
 def retry_bulk_file(request, batch_id, file_id):
     batch = BulkBatch.objects.filter(pk=batch_id, owner=request.user).first()
     if batch is None:
