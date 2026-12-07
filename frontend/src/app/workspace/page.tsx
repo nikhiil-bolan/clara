@@ -10,6 +10,7 @@ type AuthMode = "login" | "register";
 type WorkspaceMode = "single" | "bulk";
 type FileItem = { file: File; path: string };
 type BulkFileResult = { id: string; document_id?: string | null; original_name: string; relative_path: string; status: string; operation: string; extracted_characters: number; result_text: string | null; result_metadata: Record<string, unknown> | null; error_message: string | null };
+type AccountUsage = { plan: string; operations_completed: number; words_processed: number; words_per_operation: number; billing_period: string; note: string };
 type DocumentVersionItem = { id: string; version_number: number; title: string; content: string; character_count: number; created_at: string };
 type BulkBatchResult = { id: string; action: string; status: string; total_files: number; completed_files: number; failed_files: number; progress_percent: number; files: BulkFileResult[] };
 type DetectorSummary = { label?: string; ai_probability?: number; human_probability?: number; confidence?: string; explanation?: string; model_version?: string };
@@ -34,7 +35,7 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const ACCEPTED = new Set(["txt", "docx", "pdf", "rtf", "md", "zip"]);
 
 export default function Home() {
-  const [user, setUser] = useState<ClaraUser | null>(null);
+  const [user, setUser] = useState<ClaraUser | null>(null);\n  const [accountUsage, setAccountUsage] = useState<AccountUsage | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
@@ -76,7 +77,7 @@ export default function Home() {
     let alive = true;
     async function restore() {
       if (!getAccessToken()) { if (alive) setAuthReady(true); return; }
-      try { const me = await authApi.me(); if (alive) setUser(me); }
+      try { const me = await authApi.me(); if (alive) { setUser(me); const usage = await api<AccountUsage>("/api/v1/auth/usage"); if (alive) setAccountUsage(usage); } }
       catch { clearTokens(); }
       finally { if (alive) setAuthReady(true); }
     }
@@ -155,14 +156,14 @@ export default function Home() {
     event.preventDefault(); setAuthError(""); setAuthBusy(true);
     try {
       const result = authMode === "login" ? await authApi.login(email.trim(), password) : await authApi.register(email.trim(), password, displayName.trim());
-      saveTokens(result); setUser(result.user); setPassword("");
+      saveTokens(result); setUser(result.user); setPassword(""); void api<AccountUsage>("/api/v1/auth/usage").then(setAccountUsage).catch(() => setAccountUsage(null));
     } catch (error) { setAuthError(error instanceof Error ? error.message : "Authentication failed."); }
     finally { setAuthBusy(false); }
   }
 
   async function signOut() {
     try { await authApi.logout(); } catch { /* Clear local session even if the API is unreachable. */ }
-    clearTokens(); setUser(null); setDocuments([]); setDocumentsTotal(0); setJob(null); setText(""); setNotice("");
+    clearTokens(); setUser(null); setAccountUsage(null); setDocuments([]); setDocumentsTotal(0); setJob(null); setText(""); setNotice("");
   }
 
   async function runOperation(operation: "detect" | "humanize" | "rewrite" | "vocabulary") {
@@ -306,7 +307,7 @@ export default function Home() {
           <div className="overview-copy"><p className="eyebrow">YOUR PRIVATE WRITING STUDIO</p><h1>Good writing starts with <span>clarity.</span></h1><p>Choose a tool, work with your text, and keep every result organised in one place.</p></div>
           <div className="overview-stats">
             <article className="overview-stat"><span className="stat-label">CURRENT PLAN</span><strong>{(user.plan || "free").toUpperCase()}</strong><small>{user.plan === "pro" ? "Full Pro workspace" : "Upgrade options coming soon"}</small></article>
-            <article className="overview-stat"><span className="stat-label">WORDS / OPERATION</span><strong>{wordLimit.toLocaleString()}</strong><small>Maximum input words</small></article>
+            <article className="overview-stat"><span className="stat-label">WORDS / OPERATION</span><strong>{wordLimit.toLocaleString()}</strong><small>Maximum input words</small></article><article className="overview-stat"><span className="stat-label">THIS MONTH</span><strong>{accountUsage ? accountUsage.words_processed.toLocaleString() : "—"}</strong><small>{accountUsage ? `${accountUsage.operations_completed} completed operations · usage estimate` : "Usage unavailable"}</small></article>
             <article className="overview-stat"><span className="stat-label">SAVED DOCUMENTS</span><strong>{documentsTotal.toLocaleString()}</strong><small>In your private library</small></article>
           </div>
         </section>
