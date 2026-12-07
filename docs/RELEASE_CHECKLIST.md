@@ -21,6 +21,11 @@ This checklist is a release gate, not a claim that the items have already passed
 - [ ] Guest: 250 words per operation.
 - [ ] Free: 700 words per operation.
 - [ ] Pro: 5,000 words per operation.
+- [ ] Plus: only an explicitly approved higher per-operation word limit; default is disabled.
+- [ ] Plus bulk: only an explicitly approved higher combined-word limit; default is disabled.
+- [ ] Free users cannot submit bulk processing; Pro and configured Plus users can.
+- [ ] Paddle webhooks map entitlements from configured purchased price IDs, not custom metadata alone.
+- [ ] Plus monthly and annual checkout remain disabled unless matching Paddle price IDs and approved higher limits are configured.
 - [ ] Detection and humanization have independent operation limits.
 - [ ] Pro bulk: maximum 5,000 combined extracted words per batch.
 - [ ] Guest/Free cannot submit bulk processing.
