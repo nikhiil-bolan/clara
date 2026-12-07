@@ -47,6 +47,7 @@ class Subscription(models.Model):
     current_period_end = models.DateTimeField(null=True, blank=True)
     cancel_at_period_end = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    # For Paddle subscriptions this stores the last accepted provider event occurred_at.
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
