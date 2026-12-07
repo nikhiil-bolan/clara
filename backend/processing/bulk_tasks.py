@@ -69,11 +69,13 @@ def refresh_batch(batch_id):
 @shared_task(name="processing.run_bulk_file")
 def run_bulk_file(file_id):
     item = BulkFile.objects.select_related("batch", "batch__owner").filter(pk=file_id).first()
-    if not item or item.status != "queued":
+    if not item:
         return
+    claimed = BulkFile.objects.filter(pk=file_id, status="queued").update(status="extracting")
+    if not claimed:
+        return
+    item.refresh_from_db()
     try:
-        item.status = "extracting"
-        item.save(update_fields=["status"])
         source = extract_text(item.file.name, item.original_name)
         with transaction.atomic():
             doc = item.document
@@ -125,12 +127,12 @@ def run_bulk_humanize(file_id):
     item = BulkFile.objects.select_related("batch", "batch__owner").filter(pk=file_id).first()
     if not item or not item.document_id:
         return
+    claimed = BulkFile.objects.filter(pk=file_id, status="queued").update(status="processing", operation="humanize", error_message=None)
+    if not claimed:
+        return
+    item.refresh_from_db()
     try:
         source = item.document.current_text or ""
-        item.status = "processing"
-        item.operation = "humanize"
-        item.error_message = None
-        item.save(update_fields=["status", "operation", "error_message"])
         output, metadata = asyncio.run(run_feature("ai_remover", source))
         item.result_text = output
         previous_metadata = item.result_metadata or {}
