@@ -62,3 +62,18 @@ def logout(request):
     serializer = RefreshSerializer(data=request.data); serializer.is_valid(raise_exception=True)
     AuthSession.objects.filter(refresh_token_hash=hash_refresh_token(serializer.validated_data["refresh_token"]), revoked_at__isnull=True).update(revoked_at=timezone.now())
     return Response(status=204)
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def usage_summary(request):
+    from django.utils import timezone
+    from django.db.models import Sum, Count
+    from processing.models import ProcessingJob
+    now = timezone.now()
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    jobs = ProcessingJob.objects.filter(document__owner=request.user, created_at__gte=start, status="completed")
+    totals = jobs.aggregate(operations=Count("id"), words=Sum("input_text"))
+    used_words = sum(len((job.input_text or "").split()) for job in jobs.only("input_text").iterator())
+    plan = request.user.plan if request.user.plan in {"free", "pro"} else "free"
+    allowance = {"free": 700, "pro": 5000}[plan]
+    return Response({"plan": plan, "period_start": start, "operations_completed": totals["operations"] or 0, "words_processed": used_words, "words_per_operation": allowance, "billing_period": "calendar_month", "note": "Usage is calculated from completed signed-in processing jobs. It is not a billing invoice."})
