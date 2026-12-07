@@ -94,12 +94,12 @@ from services.quality_checks import protected_detail_warnings
 
 class ProtectedDetailQualityTests(SimpleTestCase):
     def test_flags_missing_numeric_negation_quote_and_url_details(self):
-        source = "Do not ship 12 units. Keep "exact phrase" and https://example.com/policy"
+        source = 'Do not ship 12 units. Keep "exact phrase" and https://example.com/policy'
         output = "Ship the units."
         warnings = protected_detail_warnings(source, output)
         self.assertGreaterEqual(len(warnings), 4)
 
     def test_does_not_flag_preserved_protected_details(self):
-        source = "Do not ship 12 units. Keep "exact phrase" and https://example.com/policy"
-        output = "Do not ship 12 units. Keep "exact phrase" and https://example.com/policy"
+        source = 'Do not ship 12 units. Keep "exact phrase" and https://example.com/policy'
+        output = 'Do not ship 12 units. Keep "exact phrase" and https://example.com/policy'
         self.assertEqual(protected_detail_warnings(source, output), [])
