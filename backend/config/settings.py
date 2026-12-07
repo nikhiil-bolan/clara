@@ -76,3 +76,7 @@ PADDLE_WEBHOOK_SECRET = os.getenv("PADDLE_WEBHOOK_SECRET")
 PADDLE_CLIENT_TOKEN = os.getenv("PADDLE_CLIENT_TOKEN")
 PADDLE_PRICE_PRO_MONTHLY = os.getenv("PADDLE_PRICE_PRO_MONTHLY")
 PADDLE_PRICE_PRO_ANNUAL = os.getenv("PADDLE_PRICE_PRO_ANNUAL")
+
+if PADDLE_ENVIRONMENT not in {"sandbox", "production"}:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("PADDLE_ENVIRONMENT must be sandbox or production.")
