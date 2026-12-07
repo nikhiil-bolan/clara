@@ -1,5 +1,6 @@
 """Feature-specific orchestration for CLARA's three Claude-powered workflows."""
 from typing import Any
+from services.quality_checks import protected_detail_warnings
 
 from services.model_gateway import (
     ModelGatewayError, detect_text, evaluate_preservation, generate_text,
@@ -75,6 +76,14 @@ async def run_feature(feature: str, text: str) -> tuple[str | None, dict[str, An
         preservation = await evaluate_preservation(text, clean)
     except Exception as exc:
         preservation = {"meaning_status": "uncertain", "factual_status": "uncertain", "review_required": True, "changed_facts": [], "notes": "Automated preservation review was unavailable. Compare the revised text with the original.", "method": "review_unavailable", "is_calibrated": False}
+    deterministic_warnings = protected_detail_warnings(text, clean)
+    if deterministic_warnings:
+        preservation["review_required"] = True
+        if preservation.get("meaning_status") == "preserved":
+            preservation["meaning_status"] = "possible_change"
+        if preservation.get("factual_status") == "consistent":
+            preservation["factual_status"] = "possible_change"
+    preservation["deterministic_warnings"] = deterministic_warnings
     return clean, {
         "feature": feature,
         "provider": "anthropic",
