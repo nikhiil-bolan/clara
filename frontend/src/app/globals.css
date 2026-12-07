@@ -882,3 +882,5 @@ button.tool-launch-card:hover{transform:translateY(-2px);border-color:#c9c2f5;bo
 .library-search input:focus-visible{outline:0}
 .document-row .text-button{flex:0 0 auto;font-size:10px}
 @media(max-width:620px){.probability-grid{grid-template-columns:1fr}.analysis-complete .result-buttons .button{flex:1}}
+
+.clara-workspace .document-rename-form{display:flex;align-items:center;gap:8px;flex:1;min-width:0}.clara-workspace .document-rename-form input{min-width:0;flex:1;height:34px;padding:0 9px;border:1px solid #d9d5e8;border-radius:7px;background:#fff;color:#303147;font-size:12px}.clara-workspace .document-rename-form input:focus{outline:2px solid #c9c0f4;outline-offset:1px}.clara-workspace .document-rename-form button:disabled{opacity:.45;cursor:not-allowed}
