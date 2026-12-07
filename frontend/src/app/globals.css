@@ -902,3 +902,29 @@ button.tool-launch-card:hover{transform:translateY(-2px);border-color:#c9c2f5;bo
 .clara-workspace .load-more-documents{display:flex;margin:14px auto 0}.clara-workspace .library-search{position:sticky;top:0;z-index:1;background:#fff}.clara-workspace .document-list{overscroll-behavior:contain}.clara-workspace .bulk-file-error-panel{min-width:0;overflow-wrap:anywhere}.clara-workspace .bulk-file-error-panel>strong{display:block;font-size:11px;line-height:1.5;color:#79552d}.clara-workspace .bulk-file-error-panel>small{display:block;color:#8a7b68;font-size:9px;margin:5px 0}@media(max-width:620px){.clara-workspace .overlay{padding:12px}.clara-workspace .library-dialog,.clara-workspace .plan-dialog,.clara-workspace .version-dialog{width:100%;max-height:calc(100dvh - 24px);padding:16px}.clara-workspace .document-row{gap:7px}.clara-workspace .document-row>.text-button{font-size:9px}.clara-workspace .bulk-result-actions{flex-direction:column}.clara-workspace .bulk-result-actions .button{width:100%}}
 
 .clara-workspace .version-preview{margin-top:5px}.clara-workspace .version-preview summary{color:#6d5bdc;font-size:10px;cursor:pointer}.clara-workspace .version-preview pre{max-height:190px;overflow:auto;margin:8px 0 0;padding:10px;border:1px solid #ebe9f2;border-radius:6px;background:#f8f7fc;color:#555;font-size:10px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+
+
+/* Workspace settings and account controls */
+.clara-workspace .sidebar-settings-button{width:100%;display:flex;align-items:center;gap:11px;margin:0 0 12px;padding:11px 12px;border:1px solid #e8e8e8;border-radius:8px;background:#fff;color:#343434;text-align:left;font-size:12px;font-weight:650;cursor:pointer;transition:background .15s,border-color .15s}
+.clara-workspace .sidebar-settings-button:hover{background:#f7f7f7;border-color:#cfcfcf}
+.clara-workspace .sidebar-settings-button svg:first-child{width:16px;height:16px;color:#686868}
+.clara-workspace .sidebar-settings-button svg:last-child{width:14px;height:14px;margin-left:auto;color:#999}
+.clara-workspace .mobile-settings-trigger{display:none;border:1px solid #e8e5ef;border-radius:7px;background:#fff;color:#514d66;padding:7px 9px;font-size:10px;font-weight:650}
+.clara-workspace .settings-dialog{width:min(620px,calc(100vw - 30px));max-height:84vh;overflow:auto}
+.clara-workspace .settings-section{padding:17px 0;border-bottom:1px solid #ededed}
+.clara-workspace .settings-section-heading{display:flex;align-items:center;gap:11px;margin-bottom:13px}
+.clara-workspace .settings-section-heading>svg{width:18px;height:18px;color:#686868}
+.clara-workspace .settings-section-heading strong{display:block;font-size:12px;font-weight:700}
+.clara-workspace .settings-section-heading small{display:block;margin-top:3px;color:#858585;font-size:10px}
+.clara-workspace .settings-details{display:grid;gap:0;margin:0}
+.clara-workspace .settings-details>div{display:flex;justify-content:space-between;gap:18px;padding:8px 0}
+.clara-workspace .settings-details dt,.clara-workspace .settings-details dd{margin:0;font-size:11px;line-height:1.5}
+.clara-workspace .settings-details dt{color:#858585}
+.clara-workspace .settings-details dd{max-width:68%;color:#333;text-align:right;overflow-wrap:anywhere}
+.clara-workspace .settings-plan-row{display:flex;align-items:center;justify-content:space-between;gap:15px}
+.clara-workspace .settings-plan-row>div{display:grid;gap:5px}
+.clara-workspace .settings-plan-name{font-size:12px;font-weight:750;letter-spacing:.05em}
+.clara-workspace .settings-plan-row small,.clara-workspace .settings-usage-row{font-size:10px;color:#858585}
+.clara-workspace .settings-usage-row{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:12px}
+.clara-workspace .settings-help{margin:0;color:#737373;font-size:11px;line-height:1.7}
+@media(max-width:620px){.clara-workspace .mobile-settings-trigger{display:inline-flex;align-items:center;justify-content:center}.clara-workspace .settings-dialog{width:100%;max-height:calc(100dvh - 24px);padding:16px}.clara-workspace .settings-plan-row{align-items:flex-start;flex-direction:column}.clara-workspace .settings-plan-row .button{width:100%;justify-content:center}.clara-workspace .settings-details dd{max-width:64%}}
