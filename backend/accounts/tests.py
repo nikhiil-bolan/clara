@@ -119,7 +119,7 @@ class PaddleCheckoutTests(TestCase):
         self.assertEqual(response.data["checkout_url"], "https://checkout.paddle.com/checkout/test")
         request.assert_called_once()
 
-    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
+    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
     @patch("accounts.views.paddle_request")
     def test_checkout_rejects_untrusted_redirect_hosts(self, request):
         request.return_value = {"data": {"checkout": {"url": "https://attacker.example/checkout"}}}
