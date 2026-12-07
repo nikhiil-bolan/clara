@@ -158,6 +158,7 @@ def create_billing_checkout(request):
             "items": [{"price_id": price_id, "quantity": 1}],
             "custom_data": {"user_id": str(request.user.id), "plan": target_plan, "billing_interval": interval},
             "collection_mode": "automatic",
+            "enable_checkout": True,
             "checkout": {"url": None},
         })
         data = result.get("data") or {}
