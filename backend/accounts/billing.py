@@ -89,13 +89,19 @@ def process_paddle_event(event):
         raise ValueError("Paddle subscription event did not identify a CLARA account.")
     # Never grant access from custom_data alone. Resolve the entitlement from the
     # actual Paddle price attached to the signed subscription event.
-    configured_prices = {
-        settings.PADDLE_PRICE_PRO_MONTHLY: "pro",
-        settings.PADDLE_PRICE_PRO_ANNUAL: "pro",
-        settings.PADDLE_PRICE_PLUS_MONTHLY: "plus",
-        settings.PADDLE_PRICE_PLUS_ANNUAL: "plus",
-    }
-    configured_prices.pop(None, None)
+    configured_prices = {}
+    for price_id, configured_plan in (
+        (settings.PADDLE_PRICE_PRO_MONTHLY, "pro"),
+        (settings.PADDLE_PRICE_PRO_ANNUAL, "pro"),
+        (settings.PADDLE_PRICE_PLUS_MONTHLY, "plus"),
+        (settings.PADDLE_PRICE_PLUS_ANNUAL, "plus"),
+    ):
+        if not price_id:
+            continue
+        previous_plan = configured_prices.get(price_id)
+        if previous_plan is not None and previous_plan != configured_plan:
+            raise ValueError("A Paddle price ID cannot be assigned to multiple CLARA plans.")
+        configured_prices[price_id] = configured_plan
     items = data.get("items")
     if not isinstance(items, list) or not items:
         raise ValueError("Paddle subscription event is missing its purchased price.")
