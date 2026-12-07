@@ -231,7 +231,7 @@ def download_bulk_results(request,batch_id):
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
     output=io.BytesIO(); count=0
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
-        for item in batch.files.filter(status='completed'):
+        for item in batch.files.filter(status__in=['completed', 'failed']):
             safe=clean_path(item.relative_path)
             base=os.path.splitext(safe)[0]
             metadata = item.result_metadata or {}
