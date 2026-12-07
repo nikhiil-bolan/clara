@@ -73,6 +73,24 @@ class SubscriptionEntitlementTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.plan, "free")
 
+    def test_canceling_plus_falls_back_to_another_active_pro_subscription(self):
+        self.subscription.status = "active"
+        self.subscription.save(update_fields=["status"])
+        pro_subscription = Subscription.objects.create(
+            user=self.user, provider="test-provider",
+            provider_subscription_id="sub_test_pro_fallback", plan="pro", status="active",
+        )
+        self.subscription.plan = "plus"
+        self.subscription.save(update_fields=["plan"])
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "plus")
+        self.subscription.status = "canceled"
+        self.subscription.save(update_fields=["status"])
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "pro")
+
 import hashlib, hmac, json, time
 from django.test import override_settings
 
