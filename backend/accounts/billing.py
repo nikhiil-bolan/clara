@@ -87,9 +87,34 @@ def process_paddle_event(event):
                 user_id = str(existing.user_id)
     if not user_id:
         raise ValueError("Paddle subscription event did not identify a CLARA account.")
-    plan = custom.get("plan", "pro")
-    if plan not in {"pro", "plus"}:
-        raise ValueError("Paddle subscription event contains an unsupported CLARA plan.")
+    # Never grant access from custom_data alone. Resolve the entitlement from the
+    # actual Paddle price attached to the signed subscription event.
+    configured_prices = {
+        settings.PADDLE_PRICE_PRO_MONTHLY: "pro",
+        settings.PADDLE_PRICE_PRO_ANNUAL: "pro",
+        settings.PADDLE_PRICE_PLUS_MONTHLY: "plus",
+        settings.PADDLE_PRICE_PLUS_ANNUAL: "plus",
+    }
+    configured_prices.pop(None, None)
+    items = data.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError("Paddle subscription event is missing its purchased price.")
+    purchased_plans = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Paddle subscription event contains an invalid item.")
+        price = item.get("price")
+        price_id = price.get("id") if isinstance(price, dict) else item.get("price_id")
+        resolved_plan = configured_prices.get(price_id)
+        if resolved_plan is None:
+            raise ValueError("Paddle subscription contains a price that is not configured for CLARA.")
+        purchased_plans.add(resolved_plan)
+    if len(purchased_plans) != 1:
+        raise ValueError("Paddle subscription contains conflicting CLARA plan prices.")
+    plan = purchased_plans.pop()
+    declared_plan = custom.get("plan")
+    if declared_plan is not None and declared_plan != plan:
+        raise ValueError("Paddle subscription metadata does not match its purchased price.")
     if plan == "plus" and (settings.CLARA_PLUS_WORD_LIMIT <= 5000 or settings.CLARA_PLUS_BULK_WORD_LIMIT <= 5000):
         raise ValueError("Plus entitlements are not configured; refusing to grant Plus access.")
     from .models import User
