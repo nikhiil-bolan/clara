@@ -115,4 +115,4 @@ def is_safe_paddle_url(value):
         return False
     parsed = urlparse(value)
     host = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and (host == "paddle.com" or host.endswith(".paddle.com"))
+    return parsed.scheme == "https" and (host == "paddle.com" or host.endswith(".paddle.com") or host in settings.PADDLE_CHECKOUT_ALLOWED_HOSTS)
