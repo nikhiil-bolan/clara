@@ -115,7 +115,7 @@ export default function Home() {
   useEffect(() => {
     if (!bulkBatch || !["queued", "processing"].includes(bulkBatch.status)) return;
     const timer = window.setTimeout(async () => {
-      try { setBulkBatch(await api<BulkBatchResult>(`/api/v1/bulk/jobs/${bulkBatch.id}`)); }
+      try { const updated = await api<BulkBatchResult>(`/api/v1/bulk/jobs/${bulkBatch.id}`); setBulkBatch(updated); if (!["queued", "processing"].includes(updated.status)) void api<AccountUsage>("/api/v1/auth/usage").then(setAccountUsage).catch(() => undefined); }
       catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh bulk progress."); }
     }, 1800);
     return () => window.clearTimeout(timer);
@@ -124,7 +124,7 @@ export default function Home() {
   useEffect(() => {
     if (!job || !["queued", "processing"].includes(job.status)) return;
     const timer = window.setTimeout(async () => {
-      try { setJob(await api<ProcessingJob>(`/api/v1/processing/jobs/${job.id}`)); }
+      try { const updated = await api<ProcessingJob>(`/api/v1/processing/jobs/${job.id}`); setJob(updated); if (!["queued", "processing"].includes(updated.status)) void api<AccountUsage>("/api/v1/auth/usage").then(setAccountUsage).catch(() => undefined); }
       catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh processing status."); }
     }, 1800);
     return () => window.clearTimeout(timer);
@@ -175,7 +175,7 @@ export default function Home() {
     event.preventDefault(); setAuthError(""); setAuthBusy(true);
     try {
       const result = authMode === "login" ? await authApi.login(email.trim(), password) : await authApi.register(email.trim(), password, displayName.trim());
-      saveTokens(result); setUser(result.user); setPassword(""); void api<AccountUsage>("/api/v1/auth/usage").then(setAccountUsage).catch(() => setAccountUsage(null));
+      saveTokens(result); setUser(result.user); setPassword(""); void api<PlanCatalog>("/api/v1/auth/plans", { auth: false }).then(setPlanCatalog).catch(() => undefined); void api<AccountUsage>("/api/v1/auth/usage").then(setAccountUsage).catch(() => setAccountUsage(null));
     } catch (error) { setAuthError(error instanceof Error ? error.message : "Authentication failed."); }
     finally { setAuthBusy(false); }
   }
