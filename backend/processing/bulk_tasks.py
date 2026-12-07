@@ -6,7 +6,7 @@ from django.core.files.storage import default_storage
 from django.utils import timezone
 from django.db import transaction
 from .bulk_models import BulkBatch, BulkFile
-from documents.models import Document
+from documents.models import Document, DocumentVersion
 from services.feature_pipeline import run_feature
 
 logger = logging.getLogger("clara.bulk")
@@ -87,30 +87,37 @@ def run_bulk_file(file_id):
                     current_text=source,
                     character_count=len(source),
                 )
+                DocumentVersion.objects.create(document=doc, version_number=1, title=doc.title, content=source, character_count=len(source))
             item.document = doc
             item.extracted_characters = len(source)
             item.status = "processing"
             item.save(update_fields=["document", "extracted_characters", "status"])
 
+        detector_metadata = None
+        humanizer_metadata = None
+        stage_errors = {}
         if item.batch.action in ("detect", "both"):
-            _, detector_metadata = asyncio.run(run_feature("ai_detector", source))
-        else:
-            detector_metadata = None
-
+            try:
+                _, detector_metadata = asyncio.run(run_feature("ai_detector", source))
+            except Exception as exc:
+                stage_errors["detection"] = str(exc)[:500]
         if item.batch.action in ("humanize", "both"):
-            output, humanizer_metadata = asyncio.run(run_feature("ai_remover", source))
+            try:
+                output, humanizer_metadata = asyncio.run(run_feature("ai_remover", source))
+            except Exception as exc:
+                stage_errors["humanization"] = str(exc)[:500]
         else:
-            output, humanizer_metadata = None, None
-
+            output = None
         item.result_text = output
         item.result_metadata = {
             "requested_action": item.batch.action,
             "detection": detector_metadata,
             "humanization": humanizer_metadata,
+            "stage_errors": stage_errors,
         }
-        item.status = "completed"
+        item.status = "failed" if stage_errors else "completed"
         item.completed_at = timezone.now()
-        item.error_message = None
+        item.error_message = "; ".join(f"{stage.title()} failed: {message}" for stage, message in stage_errors.items()) or None
         item.save(update_fields=["result_text", "result_metadata", "status", "completed_at", "error_message"])
     except Exception as exc:
         logger.exception("Bulk file %s failed", file_id)
