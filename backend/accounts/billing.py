@@ -4,6 +4,7 @@ import json
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.utils.dateparse import parse_datetime
@@ -106,3 +107,11 @@ def process_paddle_event(event):
         },
     )
     sync_subscription_entitlement(subscription)
+
+
+def is_safe_paddle_url(value):
+    if not isinstance(value, str):
+        return False
+    parsed = urlparse(value)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (host == "paddle.com" or host.endswith(".paddle.com"))
