@@ -143,9 +143,9 @@ def create_billing_checkout(request):
     try:
         result = paddle_request("POST", "/transactions", {
             "items": [{"price_id": price_id, "quantity": 1}],
-            "customer": {"email": request.user.email},
             "custom_data": {"user_id": str(request.user.id), "plan": "pro", "billing_interval": interval},
             "collection_mode": "automatic",
+            "checkout": {"url": None},
         })
         data = result.get("data") or {}
         checkout_url = (data.get("checkout") or {}).get("url")
