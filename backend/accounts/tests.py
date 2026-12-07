@@ -87,7 +87,6 @@ class PaddleWebhookTests(TestCase):
                 "id": "sub_paddle_test_001",
                 "customer_id": "ctm_test_001",
                 "status": "active",
-                "items": [{"price": {"id": "pri_test_monthly"}}],
                 "custom_data": {"user_id": str(user.id), "plan": "pro"},
                 "items": [{"price": {"id": "pri_test_pro_monthly"}, "quantity": 1}],
                 "current_billing_period": {"starts_at": "2026-12-01T00:00:00Z", "ends_at": "2027-01-01T00:00:00Z"},
