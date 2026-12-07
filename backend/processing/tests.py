@@ -103,3 +103,22 @@ class ProtectedDetailQualityTests(SimpleTestCase):
         source = 'Do not ship 12 units. Keep "exact phrase" and https://example.com/policy'
         output = 'Do not ship 12 units. Keep "exact phrase" and https://example.com/policy'
         self.assertEqual(protected_detail_warnings(source, output), [])
+
+import io, zipfile
+
+class BulkFailureDownloadTests(TestCase):
+    def test_failed_file_explanation_is_in_downloadable_zip(self):
+        user = User.objects.create(email="bulk-download@example.com", password_hash="unused", plan="pro")
+        batch = BulkBatch.objects.create(owner=user, action="humanize", total_files=1, status="failed", failed_files=1)
+        BulkFile.objects.create(
+            batch=batch, original_name="draft.txt", relative_path="draft.txt",
+            status="failed", operation="humanize", error_message="Claude request timed out.",
+        )
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.get(f"/api/v1/bulk/jobs/{batch.id}/download")
+        self.assertEqual(response.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            names = archive.namelist()
+            self.assertIn("draft_failure.txt", names)
+            self.assertIn("Claude request timed out.", archive.read("draft_failure.txt").decode("utf-8"))
