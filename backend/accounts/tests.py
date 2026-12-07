@@ -110,7 +110,7 @@ class PaddleCheckoutTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
 
-    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
+    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PRO_MONTHLY="pri_test_monthly")
     @patch("accounts.views.paddle_request")
     def test_monthly_checkout_returns_trusted_paddle_url(self, request):
         request.return_value = {"data": {"checkout": {"url": "https://checkout.paddle.com/checkout/test"}}}
