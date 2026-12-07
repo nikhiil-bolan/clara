@@ -88,6 +88,8 @@ def run_bulk_file(file_id):
                     character_count=len(source),
                 )
                 DocumentVersion.objects.create(document=doc, version_number=1, title=doc.title, content=source, character_count=len(source))
+            elif not doc.versions.exists():
+                DocumentVersion.objects.create(document=doc, version_number=1, title=doc.title, content=doc.current_text or source, character_count=doc.character_count)
             item.document = doc
             item.extracted_characters = len(source)
             item.status = "processing"
