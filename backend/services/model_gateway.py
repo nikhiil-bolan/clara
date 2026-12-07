@@ -176,8 +176,12 @@ Do not invent discrepancies. This is an automated advisory review, not a guarant
     if data.get("factual_status") not in {"consistent", "possible_change", "uncertain"}:
         raise ModelGatewayError("Semantic review returned an invalid factual status.")
     changed = data.get("changed_facts", [])
+    review_required = data.get("review_required", True)
+    notes = data.get("notes", "")
     if not isinstance(changed, list) or any(not isinstance(x, str) for x in changed):
         raise ModelGatewayError("Semantic review returned invalid change details.")
+    if not isinstance(review_required, bool) or not isinstance(notes, str):
+        raise ModelGatewayError("Semantic review returned invalid review flags or notes.")
     return {"meaning_status": data["meaning_status"], "factual_status": data["factual_status"],
-            "review_required": bool(data.get("review_required", True)) or partial, "changed_facts": changed[:8],
-            "notes": str(data.get("notes", ""))[:1000], "method": "second_pass_claude_review", "is_calibrated": False, "coverage": "partial" if partial else "full"}
+            "review_required": review_required or partial, "changed_facts": changed[:8],
+            "notes": notes[:1000], "method": "second_pass_claude_review", "is_calibrated": False, "coverage": "partial" if partial else "full"}
