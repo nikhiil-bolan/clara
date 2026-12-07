@@ -87,6 +87,11 @@ def process_paddle_event(event):
                 user_id = str(existing.user_id)
     if not user_id:
         raise ValueError("Paddle subscription event did not identify a CLARA account.")
+    plan = custom.get("plan", "pro")
+    if plan not in {"pro", "plus"}:
+        raise ValueError("Paddle subscription event contains an unsupported CLARA plan.")
+    if plan == "plus" and (settings.CLARA_PLUS_WORD_LIMIT <= 5000 or settings.CLARA_PLUS_BULK_WORD_LIMIT <= 5000):
+        raise ValueError("Plus entitlements are not configured; refusing to grant Plus access.")
     from .models import User
     user = User.objects.filter(pk=user_id).first()
     if user is None:
@@ -100,7 +105,7 @@ def process_paddle_event(event):
         defaults={
             "user": user,
             "provider_customer_id": data.get("customer_id") or (existing.provider_customer_id if existing else None),
-            "plan": "pro",
+            "plan": plan,
             "status": subscription_status,
             "current_period_start": _parse_period(data, "starts_at"),
             "current_period_end": _parse_period(data, "ends_at"),
