@@ -138,7 +138,7 @@ def create_billing_checkout(request):
     if interval not in {"monthly", "annual"}:
         return Response({"detail": "Choose monthly or annual billing."}, status=400)
     price_id = settings.PADDLE_PRICE_PRO_MONTHLY if interval == "monthly" else settings.PADDLE_PRICE_PRO_ANNUAL
-    if not settings.PADDLE_API_KEY or not price_id:
+    if not settings.PADDLE_API_KEY or not settings.PADDLE_WEBHOOK_SECRET or not price_id:
         return Response({"detail": "Paddle checkout is not configured for this billing interval yet."}, status=503)
     try:
         result = paddle_request("POST", "/transactions", {
