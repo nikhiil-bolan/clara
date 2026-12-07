@@ -8,7 +8,7 @@ class User(models.Model):
     display_name = models.CharField(max_length=120, null=True, blank=True)
     status = models.CharField(max_length=24, default="active")
     # Set to "pro" only after a trusted billing/admin entitlement is granted.
-    plan = models.CharField(max_length=16, choices=[("free", "Free"), ("pro", "Pro")], default="free")
+    plan = models.CharField(max_length=16, choices=[("free", "Free"), ("pro", "Pro"), ("plus", "Plus")], default="free")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     @property
@@ -41,7 +41,7 @@ class Subscription(models.Model):
     provider = models.CharField(max_length=32)
     provider_customer_id = models.CharField(max_length=128, null=True, blank=True)
     provider_subscription_id = models.CharField(max_length=128, unique=True)
-    plan = models.CharField(max_length=16, choices=[("pro", "Pro")])
+    plan = models.CharField(max_length=16, choices=[("pro", "Pro"), ("plus", "Plus")])
     status = models.CharField(max_length=24, choices=STATUS, default="incomplete")
     current_period_start = models.DateTimeField(null=True, blank=True)
     current_period_end = models.DateTimeField(null=True, blank=True)
