@@ -56,6 +56,7 @@ class AuthenticationFlowTests(TestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {register.data['access_token']}")
         response = self.client.post("/api/v1/auth/logout")
         self.assertEqual(response.status_code, 204)
+        self.client.credentials()
         reused = self.client.post(
             "/api/v1/auth/refresh",
             {"refresh_token": register.data["refresh_token"]},
