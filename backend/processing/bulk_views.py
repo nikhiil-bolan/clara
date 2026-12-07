@@ -164,6 +164,8 @@ def create_bulk_batch(request):
 @permission_classes([IsAuthenticated])
 @throttle_classes([BulkRetryThrottle])
 def retry_bulk_file(request, batch_id, file_id):
+    if request.user.plan != 'pro':
+        return Response({'detail': 'Bulk retries require an active Pro plan.'}, status=403)
     with transaction.atomic():
         batch = BulkBatch.objects.select_for_update().filter(pk=batch_id, owner=request.user).first()
         if batch is None:
@@ -209,6 +211,7 @@ def get_bulk_batch(request,batch_id):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def humanize_bulk_files(request,batch_id):
+    if request.user.plan != 'pro': return Response({'detail':'Bulk processing requires an active Pro plan.'},status=403)
     batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
     ids=request.data.get('file_ids')
@@ -216,7 +219,7 @@ def humanize_bulk_files(request,batch_id):
     items=list(batch.files.filter(id__in=ids,status='completed',document__isnull=False))
     if len(items)!=len(set(str(x) for x in ids)): return Response({'detail':'One or more selected files are unavailable or not ready.'},status=400)
     for item in items:
-        item.status='queued'; item.operation='humanize'; item.error_message=None; item.save(update_fields=['status','operation','error_message'])
+        item.status='queued'; item.operation='humanize'; item.error_message=None; item.completed_at=None; item.result_text=None; item.save(update_fields=['status','operation','error_message','completed_at','result_text'])
         try: run_bulk_humanize.delay(str(item.id))
         except Exception:
             item.status='failed'; item.error_message='Processing queue unavailable.'; item.save(update_fields=['status','error_message'])
