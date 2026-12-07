@@ -76,13 +76,15 @@ def run_bulk_file(file_id):
         item.save(update_fields=["status"])
         source = extract_text(item.file.name, item.original_name)
         with transaction.atomic():
-            doc = Document.objects.create(
-                owner=item.batch.owner,
-                title=item.original_name[:240],
-                original_text=source,
-                current_text=source,
-                character_count=len(source),
-            )
+            doc = item.document
+            if doc is None:
+                doc = Document.objects.create(
+                    owner=item.batch.owner,
+                    title=item.original_name[:240],
+                    original_text=source,
+                    current_text=source,
+                    character_count=len(source),
+                )
             item.document = doc
             item.extracted_characters = len(source)
             item.status = "processing"
