@@ -5,6 +5,9 @@ from rest_framework.exceptions import AuthenticationFailed
 from .models import User, AuthSession
 from .security import decode_access_token
 class CLARAJWTAuthentication(BaseAuthentication):
+    def authenticate_header(self, request):
+        return "Bearer"
+
     def authenticate(self, request):
         header = get_authorization_header(request).split()
         if not header: return None
