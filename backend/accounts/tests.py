@@ -102,6 +102,7 @@ class PaddleWebhookTests(TestCase):
         user = User.objects.create(email="paddle@example.com", password_hash="unused", plan="free")
         payload = {
             "event_id": "evt_test_001",
+            "occurred_at": "2026-12-06T10:00:00Z",
             "event_type": "subscription.created",
             "data": {
                 "id": "sub_paddle_test_001",
@@ -136,6 +137,7 @@ class PaddleWebhookTests(TestCase):
         user = User.objects.create(email="plus-paddle@example.com", password_hash="unused", plan="free")
         payload = {
             "event_id": "evt_plus_test_001",
+            "occurred_at": "2026-12-06T10:00:00Z",
             "event_type": "subscription.created",
             "data": {
                 "id": "sub_plus_paddle_test_001",
@@ -163,6 +165,7 @@ class PaddleWebhookTests(TestCase):
         user = User.objects.create(email="spoofed-plus@example.com", password_hash="unused", plan="free")
         payload = {
             "event_id": "evt_spoofed_plus_001",
+            "occurred_at": "2026-12-06T10:00:00Z",
             "event_type": "subscription.created",
             "data": {
                 "id": "sub_spoofed_plus_001",
@@ -185,6 +188,43 @@ class PaddleWebhookTests(TestCase):
         user.refresh_from_db()
         self.assertEqual(user.plan, "free")
         self.assertFalse(BillingWebhookEvent.objects.filter(pk="evt_spoofed_plus_001").exists())
+
+
+    @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PRO_MONTHLY="pri_test_pro_monthly")
+    def test_out_of_order_older_subscription_event_cannot_overwrite_newer_state(self):
+        user = User.objects.create(email="paddle-order@example.com", password_hash="unused", plan="free")
+        client = APIClient()
+
+        def send(event_id, occurred_at, event_status):
+            payload = {
+                "event_id": event_id,
+                "event_type": "subscription.updated",
+                "occurred_at": occurred_at,
+                "data": {
+                    "id": "sub_paddle_order_001",
+                    "customer_id": "ctm_paddle_order_001",
+                    "status": event_status,
+                    "custom_data": {"user_id": str(user.id), "plan": "pro"},
+                    "items": [{"price": {"id": "pri_test_pro_monthly"}, "quantity": 1}],
+                },
+            }
+            raw = json.dumps(payload).encode("utf-8")
+            timestamp = str(int(time.time()))
+            digest = hmac.new(b"test-webhook-secret", timestamp.encode() + b":" + raw, hashlib.sha256).hexdigest()
+            return client.generic(
+                "POST", "/api/v1/auth/billing/paddle/webhook", raw,
+                content_type="application/json",
+                HTTP_PADDLE_SIGNATURE=f"ts={timestamp};h1={digest}",
+            )
+
+        newer = send("evt_paddle_newer_001", "2026-12-06T12:00:00Z", "active")
+        self.assertEqual(newer.status_code, 200)
+        older = send("evt_paddle_older_001", "2026-12-06T11:00:00Z", "canceled")
+        self.assertEqual(older.status_code, 200)
+        subscription = Subscription.objects.get(provider_subscription_id="sub_paddle_order_001")
+        self.assertEqual(subscription.status, "active")
+        user.refresh_from_db()
+        self.assertEqual(user.plan, "pro")
 
     @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret")
     def test_invalid_webhook_signature_is_rejected(self):
