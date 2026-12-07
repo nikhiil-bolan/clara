@@ -72,7 +72,9 @@ export default function Home() {
   const [documentName, setDocumentName] = useState("Untitled document");
   const [text, setText] = useState("");
   const [documents, setDocuments] = useState<ClaraDocument[]>([]);
-  const [documentsTotal, setDocumentsTotal] = useState(0);\n  const [documentsHasMore, setDocumentsHasMore] = useState(false);\n  const [loadingMoreDocs, setLoadingMoreDocs] = useState(false);
+  const [documentsTotal, setDocumentsTotal] = useState(0);
+  const [documentsHasMore, setDocumentsHasMore] = useState(false);
+  const [loadingMoreDocs, setLoadingMoreDocs] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [versionHistory, setVersionHistory] = useState<DocumentVersionItem[]>([]);
   const [versionsOpen, setVersionsOpen] = useState(false);
