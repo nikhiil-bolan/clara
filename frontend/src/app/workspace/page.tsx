@@ -244,7 +244,7 @@ export default function Home() {
         const created = await api<ClaraDocument>("/api/v1/documents/", { method: "POST", body: { title: documentName.trim() || "Untitled document", content: text } });
         documentId = created.id; setActiveDocumentId(created.id);
       }
-      const createdJob = await api<ProcessingJob>("/api/v1/processing/jobs", { method: "POST", body: { feature: operation === "detect" ? "ai_detector" : operation === "humanize" ? "ai_remover" : operation === "vocabulary" ? "vocabulary_enhance" : "human_language_rewrite", document_id: documentId, input_text: text } });
+      const createdJob = await api<ProcessingJob>("/api/v1/processing/jobs/", { method: "POST", body: { feature: operation === "detect" ? "ai_detector" : operation === "humanize" ? "ai_remover" : operation === "vocabulary" ? "vocabulary_enhance" : "human_language_rewrite", document_id: documentId, input_text: text } });
       setJob(createdJob); void loadDocuments();
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not start processing."); }
     finally { setBusy(false); }
