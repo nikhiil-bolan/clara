@@ -11,6 +11,22 @@ type WorkspaceMode = "single" | "bulk";
 type FileItem = { file: File; path: string };
 type BulkFileResult = { id: string; document_id?: string | null; original_name: string; relative_path: string; status: string; operation: string; extracted_characters: number; result_text: string | null; result_metadata: Record<string, unknown> | null; error_message: string | null };
 type BulkBatchResult = { id: string; action: string; status: string; total_files: number; completed_files: number; failed_files: number; progress_percent: number; files: BulkFileResult[] };
+type DetectorSummary = { label?: string; ai_probability?: number; human_probability?: number; confidence?: string; explanation?: string; model_version?: string };
+function asDetectorSummary(metadata: Record<string, unknown> | null): DetectorSummary | null {
+  if (!metadata) return null;
+  const candidate = metadata.detection && typeof metadata.detection === "object" ? metadata.detection : metadata;
+  if (!candidate || typeof candidate !== "object") return null;
+  const value = candidate as Record<string, unknown>;
+  if (typeof value.label !== "string" && typeof value.ai_probability !== "number") return null;
+  return {
+    label: typeof value.label === "string" ? value.label : undefined,
+    ai_probability: typeof value.ai_probability === "number" ? value.ai_probability : undefined,
+    human_probability: typeof value.human_probability === "number" ? value.human_probability : undefined,
+    confidence: typeof value.confidence === "string" ? value.confidence : undefined,
+    explanation: typeof value.explanation === "string" ? value.explanation : undefined,
+    model_version: typeof value.model_version === "string" ? value.model_version : undefined,
+  };
+}
 const MAX_FILES = 100;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -31,7 +47,7 @@ export default function Home() {
   const [selectedTool, setSelectedTool] = useState<"detect" | "humanize" | "rewrite">("detect");
   const [documentName, setDocumentName] = useState("Untitled document");
   const [text, setText] = useState("");
-  const [documents, setDocuments] = useState<ClaraDocument[]>([]);
+  const [documents, setDocuments] = useState<ClaraDocument[]>([]);\n  const [documentsTotal, setDocumentsTotal] = useState(0);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [documentQuery, setDocumentQuery] = useState("");
   const [renamingDocumentId, setRenamingDocumentId] = useState<string | null>(null);
@@ -65,7 +81,7 @@ export default function Home() {
 
   const loadDocuments = useCallback(async () => {
     setLoadingDocs(true);
-    try { const result = await api<{ items: ClaraDocument[]; total: number }>("/api/v1/documents/?limit=100&offset=0"); setDocuments(result.items); }
+    try { const result = await api<{ items: ClaraDocument[]; total: number }>("/api/v1/documents/?limit=100&offset=0"); setDocuments(result.items); setDocumentsTotal(result.total); }
     catch (error) { setNotice(error instanceof Error ? error.message : "Could not load documents."); }
     finally { setLoadingDocs(false); }
   }, []);
@@ -124,7 +140,7 @@ export default function Home() {
 
   async function signOut() {
     try { await authApi.logout(); } catch { /* Clear local session even if the API is unreachable. */ }
-    clearTokens(); setUser(null); setDocuments([]); setJob(null); setText(""); setNotice("");
+    clearTokens(); setUser(null); setDocuments([]); setDocumentsTotal(0); setJob(null); setText(""); setNotice("");
   }
 
   async function runOperation(operation: "detect" | "humanize" | "rewrite") {
@@ -247,7 +263,7 @@ export default function Home() {
           <div className="overview-stats">
             <article className="overview-stat"><span className="stat-label">CURRENT PLAN</span><strong>{(user.plan || "free").toUpperCase()}</strong><small>{user.plan === "pro" ? "Full Pro workspace" : "Upgrade options coming soon"}</small></article>
             <article className="overview-stat"><span className="stat-label">WORDS / OPERATION</span><strong>{wordLimit.toLocaleString()}</strong><small>Maximum input words</small></article>
-            <article className="overview-stat"><span className="stat-label">SAVED DOCUMENTS</span><strong>{documents.length.toLocaleString()}</strong><small>In your private library</small></article>
+            <article className="overview-stat"><span className="stat-label">SAVED DOCUMENTS</span><strong>{documentsTotal.toLocaleString()}</strong><small>In your private library</small></article>
           </div>
         </section>
         <div className="workspace-heading"><div><p className="eyebrow">CLARA / WRITING INTELLIGENCE</p><h1>Your workspace</h1><p className="intro-copy">Your tools, documents and writing workflow.</p></div><button className="button button-secondary" type="button" onClick={() => setLibraryOpen(true)}><Icon name="folder-open"/> Documents</button></div>
@@ -319,7 +335,7 @@ export default function Home() {
               <label className="bulk-result-select"><input type="checkbox" checked={selectedBulkIds.includes(item.id)} disabled={item.status !== "completed" || !item.document_id} onChange={(event) => setSelectedBulkIds((current) => event.target.checked ? [...current,item.id] : current.filter((id) => id !== item.id))}/><span><strong>{item.relative_path}</strong><small>{item.extracted_characters ? `${item.extracted_characters.toLocaleString()} characters` : item.status} · {item.status}</small></span></label>
               <span className={`bulk-file-status ${item.status}`}>{item.status}</span>
               {item.error_message && <p className="bulk-file-error">{item.error_message}</p>}
-              {item.result_metadata && <details className="bulk-file-detail"><summary>View detection report</summary><pre>{JSON.stringify(item.result_metadata,null,2)}</pre></details>}
+              {item.result_metadata && <details className="bulk-file-detail"><summary>View assessment report</summary>{(() => { const report = asDetectorSummary(item.result_metadata); return report ? <div className="bulk-detector-summary"><div><span>ASSESSMENT</span><strong>{report.label ? report.label.replaceAll("_", " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase()) : "Pattern assessment"}</strong><small>Confidence: {report.confidence || "Not provided"}</small></div><div className="bulk-detector-scores"><span>AI-pattern signal <strong>{typeof report.ai_probability === "number" ? probability(report.ai_probability) : "—"}</strong></span><span>Human-pattern signal <strong>{typeof report.human_probability === "number" ? probability(report.human_probability) : "—"}</strong></span></div>{report.explanation && <p>{report.explanation}</p>}<small>Estimates only, not proof of authorship. {report.model_version ? `Model: ${report.model_version}` : ""}</small></div> : <p>Structured assessment details are not available for this file.</p>; })()}</details>}
               {item.result_text && <details className="bulk-file-detail"><summary>Preview result</summary><pre>{item.result_text}</pre></details>}
             </div>)}</div>
             <div className="bulk-result-actions"><button className="button button-secondary" type="button" disabled={!selectedBulkIds.length || bulkBusy} onClick={() => void humanizeSelectedBulk()}>Humanize selected ({selectedBulkIds.length})</button><button className="button button-primary" type="button" disabled={bulkBatch.completed_files === 0} onClick={() => void downloadFile(`/api/v1/bulk/jobs/${bulkBatch.id}/download`,`clara-batch-${bulkBatch.id}.zip`).catch((e) => setNotice(e.message))}>Download results ZIP</button></div>
