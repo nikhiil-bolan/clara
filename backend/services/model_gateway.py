@@ -179,5 +179,5 @@ Do not invent discrepancies. This is an automated advisory review, not a guarant
     if not isinstance(changed, list) or any(not isinstance(x, str) for x in changed):
         raise ModelGatewayError("Semantic review returned invalid change details.")
     return {"meaning_status": data["meaning_status"], "factual_status": data["factual_status"],
-            "review_required": bool(data.get("review_required", True)), "changed_facts": changed[:8],
+            "review_required": bool(data.get("review_required", True)) or partial, "changed_facts": changed[:8],
             "notes": str(data.get("notes", ""))[:1000], "method": "second_pass_claude_review", "is_calibrated": False, "coverage": "partial" if partial else "full"}
