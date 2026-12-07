@@ -27,6 +27,9 @@ class GuestAIThrottle(ScopedRateThrottle):
 class AuthenticatedProcessingThrottle(ScopedRateThrottle):
     scope = "authenticated_processing"
 
+class ProcessingReadThrottle(ScopedRateThrottle):
+    scope = "processing_read"
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -101,6 +104,7 @@ def create_job(request):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
+@throttle_classes([ProcessingReadThrottle])
 def get_job(request, job_id):
     job = ProcessingJob.objects.filter(pk=job_id, document__owner=request.user).first()
     if job is None:
