@@ -85,7 +85,7 @@ export const authApi = {
   login: (email: string, password: string) => api<TokenResponse>("/api/v1/auth/login", { method: "POST", auth: false, body: { email, password } }),
   register: (email: string, password: string, display_name: string) => api<TokenResponse>("/api/v1/auth/register", { method: "POST", auth: false, body: { email, password, display_name: display_name || null } }),
   me: () => api<ClaraUser>("/api/v1/auth/me"),
-  logout: () => api<void>("/api/v1/auth/logout", { method: "POST", body: { refresh_token: getRefreshToken() } }),
+  logout: () => api<void>("/api/v1/auth/logout", { method: "POST" }),
 };
 
 export async function uploadFiles<T>(path: string, form: FormData): Promise<T> {
