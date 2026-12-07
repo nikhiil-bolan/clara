@@ -55,6 +55,14 @@ class SubscriptionEntitlementTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.plan, "pro")
 
+    def test_active_plus_subscription_grants_plus_entitlement(self):
+        self.subscription.plan = "plus"
+        self.subscription.status = "active"
+        self.subscription.save(update_fields=["plan", "status"])
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "plus")
+
     def test_canceled_subscription_removes_pro_entitlement(self):
         self.subscription.status = "active"
         self.subscription.save(update_fields=["status"])
@@ -125,6 +133,20 @@ class PaddleCheckoutTests(TestCase):
         request.return_value = {"data": {"checkout": {"url": "https://attacker.example/checkout"}}}
         response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly"}, format="json")
         self.assertEqual(response.status_code, 502)
+
+    @override_settings(PADDLE_API_KEY="test-api-key", PADDLE_WEBHOOK_SECRET="test-webhook-secret", PADDLE_PRICE_PLUS_MONTHLY="pri_plus_monthly", CLARA_PLUS_WORD_LIMIT=10000, CLARA_PLUS_BULK_WORD_LIMIT=10000)
+    @patch("accounts.views.paddle_request")
+    def test_plus_monthly_checkout_uses_plus_price_and_plan_metadata(self, request):
+        request.return_value = {"data": {"checkout": {"url": "https://checkout.paddle.com/checkout/plus"}}}
+        response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly", "plan": "plus"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        payload = request.call_args.args[2]
+        self.assertEqual(payload["items"][0]["price_id"], "pri_plus_monthly")
+        self.assertEqual(payload["custom_data"]["plan"], "plus")
+
+    def test_plus_checkout_is_disabled_without_approved_entitlements(self):
+        response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly", "plan": "plus"}, format="json")
+        self.assertEqual(response.status_code, 503)
 
     def test_pro_user_cannot_create_duplicate_checkout(self):
         self.user.plan = "pro"
