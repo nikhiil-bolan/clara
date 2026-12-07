@@ -164,7 +164,7 @@ def create_billing_portal(request):
     if subscription is None or not subscription.provider_customer_id:
         return Response({"detail": "No active Paddle subscription is available to manage."}, status=404)
     try:
-        result = paddle_request("POST", f"/customers/{quote(subscription.provider_customer_id, safe="")}/portal-sessions", {"subscription_ids": [subscription.provider_subscription_id]})
+        result = paddle_request("POST", f"/customers/{quote(subscription.provider_customer_id, safe='')}/portal-sessions", {"subscription_ids": [subscription.provider_subscription_id]})
         data = result.get("data") or {}
         urls = data.get("urls") or {}
         portal_url = (urls.get("general") or {}).get("overview")
