@@ -67,12 +67,12 @@ def logout(request):
 @permission_classes([IsAuthenticated])
 def usage_summary(request):
     from django.utils import timezone
-    from django.db.models import Sum, Count
+    from django.db.models import Count
     from processing.models import ProcessingJob
     now = timezone.now()
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     jobs = ProcessingJob.objects.filter(document__owner=request.user, created_at__gte=start, status="completed")
-    totals = jobs.aggregate(operations=Count("id"), words=Sum("input_text"))
+    totals = jobs.aggregate(operations=Count("id"))
     used_words = sum(len((job.input_text or "").split()) for job in jobs.only("input_text").iterator())
     plan = request.user.plan if request.user.plan in {"free", "pro"} else "free"
     allowance = {"free": 700, "pro": 5000}[plan]
