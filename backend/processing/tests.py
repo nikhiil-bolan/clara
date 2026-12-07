@@ -172,3 +172,24 @@ class ProcessingAccessAndLimitsTests(TestCase):
         self.client.force_authenticate(user=self.other)
         response = self.client.get(f"/api/v1/processing/jobs/{job.id}")
         self.assertEqual(response.status_code, 404)
+
+from services.evaluation import evaluate_detector_records
+
+class DetectorEvaluationMetricTests(SimpleTestCase):
+    def test_reports_coverage_and_selective_accuracy_separately(self):
+        metrics = evaluate_detector_records([
+            {"true_label": "ai", "predicted_label": "ai"},
+            {"true_label": "ai", "predicted_label": "uncertain"},
+            {"true_label": "human", "predicted_label": "human"},
+            {"true_label": "human", "predicted_label": "ai"},
+        ])
+        self.assertEqual(metrics["coverage"], 0.75)
+        self.assertEqual(metrics["selective_accuracy"], 0.6667)
+        self.assertEqual(metrics["accuracy_including_abstentions_as_incorrect"], 0.5)
+        self.assertEqual(metrics["confusion_matrix"]["ai"]["abstain"], 1)
+
+    def test_rejects_unlabeled_or_invalid_evaluation_records(self):
+        with self.assertRaises(ValueError):
+            evaluate_detector_records([])
+        with self.assertRaises(ValueError):
+            evaluate_detector_records([{"true_label": "unknown", "predicted_label": "ai"}])
