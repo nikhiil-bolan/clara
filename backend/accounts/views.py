@@ -11,6 +11,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
 import hashlib, json
+from urllib.parse import quote
 from .models import User, AuthSession, Subscription, BillingWebhookEvent
 from .billing import paddle_request, process_paddle_event, verify_paddle_signature, is_safe_paddle_url
 from .serializers import RegisterSerializer, LoginSerializer, RefreshSerializer, UserSerializer
@@ -163,7 +164,7 @@ def create_billing_portal(request):
     if subscription is None or not subscription.provider_customer_id:
         return Response({"detail": "No active Paddle subscription is available to manage."}, status=404)
     try:
-        result = paddle_request("POST", f"/customers/{subscription.provider_customer_id}/portal-sessions", {"subscription_ids": [subscription.provider_subscription_id]})
+        result = paddle_request("POST", f"/customers/{quote(subscription.provider_customer_id, safe="")}/portal-sessions", {"subscription_ids": [subscription.provider_subscription_id]})
         data = result.get("data") or {}
         urls = data.get("urls") or {}
         portal_url = (urls.get("general") or {}).get("overview")
