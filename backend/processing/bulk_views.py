@@ -244,6 +244,10 @@ def download_bulk_results(request,batch_id):
             if item.result_text and (metadata.get('humanization') is not None or item.operation in ('humanize', 'both')):
                 archive.writestr(base+'_humanized.txt', item.result_text)
                 count += 1
+            review = (metadata.get('humanization') or {}).get('preservation_review')
+            if review is not None:
+                archive.writestr(base+'_quality_review.json', json.dumps(review, indent=2))
+                count += 1
         if not count: return Response({'detail':'No downloadable text results are available yet.'},status=409)
     response=HttpResponse(output.getvalue(),content_type='application/zip')
     response['Content-Disposition']=f'attachment; filename="clara-batch-{batch.id}.zip"'
