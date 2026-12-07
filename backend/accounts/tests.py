@@ -2,7 +2,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from accounts.models import User, AuthSession
+from accounts.models import User, AuthSession, BillingWebhookEvent
 from accounts.security import create_access_token, create_refresh_token, hash_refresh_token
 from accounts.authentication import CLARAJWTAuthentication
 
