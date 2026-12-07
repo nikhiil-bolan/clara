@@ -17,4 +17,4 @@ class CLARAJWTAuthentication(BaseAuthentication):
             user = User.objects.get(pk=user_id, status="active")
         except (jwt.PyJWTError, ValueError, KeyError, User.DoesNotExist, AuthSession.DoesNotExist):
             raise AuthenticationFailed("Invalid or expired access token")
-        return (user, None)
+        return (user, session)
