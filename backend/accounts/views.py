@@ -66,11 +66,13 @@ def refresh(request):
         result = issue_tokens(user)
     return Response(result)
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
 @throttle_classes([LogoutThrottle])
 def logout(request):
-    serializer = RefreshSerializer(data=request.data); serializer.is_valid(raise_exception=True)
-    AuthSession.objects.filter(refresh_token_hash=hash_refresh_token(serializer.validated_data["refresh_token"]), revoked_at__isnull=True).update(revoked_at=timezone.now())
+    session = request.auth
+    if isinstance(session, AuthSession) and session.revoked_at is None:
+        session.revoked_at = timezone.now()
+        session.save(update_fields=["revoked_at"])
     return Response(status=204)
 
 @api_view(["GET"])
