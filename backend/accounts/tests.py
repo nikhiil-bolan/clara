@@ -55,3 +55,40 @@ class SubscriptionEntitlementTests(TestCase):
         sync_subscription_entitlement(self.subscription)
         self.user.refresh_from_db()
         self.assertEqual(self.user.plan, "free")
+
+import hashlib, hmac, json, time
+from django.test import override_settings
+
+class PaddleWebhookTests(TestCase):
+    @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret")
+    def test_signed_subscription_event_grants_plan_and_is_idempotent(self):
+        user = User.objects.create(email="paddle@example.com", password_hash="unused", plan="free")
+        payload = {
+            "event_id": "evt_test_001",
+            "event_type": "subscription.created",
+            "data": {
+                "id": "sub_paddle_test_001",
+                "customer_id": "ctm_test_001",
+                "status": "active",
+                "custom_data": {"user_id": str(user.id), "plan": "pro"},
+                "current_billing_period": {"starts_at": "2026-12-01T00:00:00Z", "ends_at": "2027-01-01T00:00:00Z"},
+            },
+        }
+        raw = json.dumps(payload).encode("utf-8")
+        timestamp = str(int(time.time()))
+        digest = hmac.new(b"test-webhook-secret", timestamp.encode() + b":" + raw, hashlib.sha256).hexdigest()
+        header = f"ts={timestamp};h1={digest}"
+        client = APIClient()
+        first = client.generic("POST", "/api/v1/auth/billing/paddle/webhook", raw, content_type="application/json", HTTP_PADDLE_SIGNATURE=header)
+        self.assertEqual(first.status_code, 200)
+        user.refresh_from_db()
+        self.assertEqual(user.plan, "pro")
+        duplicate = client.generic("POST", "/api/v1/auth/billing/paddle/webhook", raw, content_type="application/json", HTTP_PADDLE_SIGNATURE=header)
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertEqual(BillingWebhookEvent.objects.filter(pk="evt_test_001").count(), 1)
+
+    @override_settings(PADDLE_WEBHOOK_SECRET="test-webhook-secret")
+    def test_invalid_webhook_signature_is_rejected(self):
+        client = APIClient()
+        response = client.generic("POST", "/api/v1/auth/billing/paddle/webhook", b"{}", content_type="application/json", HTTP_PADDLE_SIGNATURE="ts=1;h1=invalid")
+        self.assertEqual(response.status_code, 401)
