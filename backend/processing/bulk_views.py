@@ -193,6 +193,25 @@ def retry_bulk_file(request, batch_id, file_id):
             return Response({'detail': 'File not found in this batch.'}, status=404)
         if item.status != 'failed':
             return Response({'detail': 'Only failed files can be retried.'}, status=409)
+        retry_word_limit = settings.CLARA_PLUS_BULK_WORD_LIMIT if request.user.plan == 'plus' else 5000
+        if retry_word_limit <= 0 or (request.user.plan == 'plus' and retry_word_limit <= 5000):
+            return Response({'detail': 'Bulk processing is not configured for this plan.'}, status=503)
+        try:
+            if item.document_id:
+                source_text = item.document.original_text or item.document.current_text or ''
+                retry_words = len(source_text.split())
+            elif item.file:
+                item.file.open('rb')
+                try:
+                    retry_words = extracted_word_count(item.original_name, item.file.read())
+                finally:
+                    item.file.close()
+            else:
+                retry_words = 0
+        except (ValueError, OSError):
+            return Response({'detail': 'The original file could not be validated for this plan limit. Upload it again as a new batch.'}, status=400)
+        if retry_words > retry_word_limit:
+            return Response({'detail': f'This {request.user.plan.title()} bulk retry allows up to {retry_word_limit:,} words for the file. Nothing was queued.'}, status=400)
         if item.retry_count >= 3:
             return Response({'detail': 'This file has reached the maximum of 3 retry attempts. Review the failure explanation or upload the corrected file as a new batch.'}, status=429)
         item.status = 'queued'
