@@ -7,7 +7,7 @@ class User(models.Model):
     password_hash = models.CharField(max_length=255)
     display_name = models.CharField(max_length=120, null=True, blank=True)
     status = models.CharField(max_length=24, default="active")
-    # Set to "pro" only after a trusted billing/admin entitlement is granted.
+    # Paid plan access is granted only after a trusted billing/admin entitlement is verified.
     plan = models.CharField(max_length=16, choices=[("free", "Free"), ("pro", "Pro"), ("plus", "Plus")], default="free")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
