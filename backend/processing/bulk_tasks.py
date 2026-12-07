@@ -95,6 +95,7 @@ def run_bulk_file(file_id):
 
         detector_metadata = None
         humanizer_metadata = None
+        output = None
         stage_errors = {}
         if item.batch.action in ("detect", "both"):
             try:
