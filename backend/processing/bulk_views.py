@@ -127,6 +127,38 @@ def create_bulk_batch(request):
     batch.refresh_from_db()
     return Response(BulkBatchSerializer(batch).data,status=202)
 
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def retry_bulk_file(request, batch_id, file_id):
+    batch = BulkBatch.objects.filter(pk=batch_id, owner=request.user).first()
+    if batch is None:
+        return Response({'detail': 'Bulk batch not found.'}, status=404)
+    item = batch.files.filter(pk=file_id).first()
+    if item is None:
+        return Response({'detail': 'File not found in this batch.'}, status=404)
+    if item.status != 'failed':
+        return Response({'detail': 'Only failed files can be retried.'}, status=409)
+    item.status = 'queued'
+    item.error_message = None
+    item.completed_at = None
+    item.result_text = None
+    item.save(update_fields=['status', 'error_message', 'completed_at', 'result_text'])
+    try:
+        if item.operation == 'humanize' and item.document_id:
+            run_bulk_humanize.delay(str(item.id))
+        else:
+            run_bulk_file.delay(str(item.id))
+    except Exception:
+        item.status = 'failed'
+        item.error_message = 'Processing queue unavailable. Please retry when the worker is available.'
+        item.save(update_fields=['status', 'error_message'])
+        refresh_batch(batch.id)
+        return Response({'detail': item.error_message}, status=503)
+    refresh_batch(batch.id)
+    batch.refresh_from_db()
+    return Response(BulkBatchSerializer(batch).data, status=202)
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_bulk_batch(request,batch_id):
