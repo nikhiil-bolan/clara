@@ -2,7 +2,7 @@ import re
 
 _NUMBER = re.compile(r"(?<!\w)(?:[$€£₹]\s*)?\d+(?:[,.]\d+)*(?:\s?(?:%|kg|g|mg|km|m|cm|mm|°c|°f|usd|inr|eur|gbp))?(?!\w)", re.IGNORECASE)
 _NEGATION = re.compile(r"\b(?:no|not|never|without|cannot|can't|won't|isn't|aren't|doesn't|don't|didn't|mustn't|neither|nor|unless|except)\b", re.IGNORECASE)
-_QUOTED = re.compile(r"[\"“”']([^\"“”']{3,300})[\"“”']")
+_QUOTED = re.compile(r"[\"“”]([^\"“”]{3,300})[\"“”]")
 _URL = re.compile(r"\bhttps?://[^\s)\]}>,]+")
 
 
@@ -20,7 +20,7 @@ def protected_detail_warnings(source: str, output: str) -> list[str]:
         break
     source_negations = _NEGATION.findall(source)
     output_negations = _NEGATION.findall(output)
-    if source_negations and not output_negations:
+    if len(output_negations) < len(source_negations):
         warnings.append("The source contains a negation or exception that is absent from the revised text.")
     output_lower = output.casefold()
     for quoted in _QUOTED.findall(source):
