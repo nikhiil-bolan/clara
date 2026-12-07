@@ -120,6 +120,23 @@ export default function Home() {
     finally { setBulkBusy(false); }
   }
 
+  async function retryBulkFile(item: BulkFileResult) {
+    if (!bulkBatch || bulkBusy) return;
+    setBulkBusy(true); setNotice("");
+    try {
+      const updated = await api<BulkBatchResult>(`/api/v1/bulk/jobs/${bulkBatch.id}/files/${item.id}/retry`, { method: "POST" });
+      setBulkBatch(updated);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not retry this file."); }
+    finally { setBulkBusy(false); }
+  }
+
+  function downloadBulkText(filename: string, content: string) {
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function humanizeSelectedBulk() {
     if (!bulkBatch || !selectedBulkIds.length || bulkBusy) return;
     setBulkBusy(true); setNotice("");
@@ -357,9 +374,9 @@ export default function Home() {
             <div className="bulk-result-list">{bulkBatch.files.map((item) => <div className="bulk-result-row" key={item.id}>
               <label className="bulk-result-select"><input type="checkbox" checked={selectedBulkIds.includes(item.id)} disabled={item.status !== "completed" || !item.document_id} onChange={(event) => setSelectedBulkIds((current) => event.target.checked ? [...current,item.id] : current.filter((id) => id !== item.id))}/><span><strong>{item.relative_path}</strong><small>{item.extracted_characters ? `${item.extracted_characters.toLocaleString()} characters` : item.status} · {item.status}</small></span></label>
               <span className={`bulk-file-status ${item.status}`}>{item.status}</span>
-              {item.error_message && <p className="bulk-file-error">{item.error_message}</p>}
+              {item.error_message && <div className="bulk-file-error-panel"><p className="bulk-file-error">{item.error_message}</p>{item.status === "failed" && <button className="text-button" type="button" disabled={bulkBusy} onClick={() => void retryBulkFile(item)}>Retry this file</button>}</div>}
               {item.result_metadata && <details className="bulk-file-detail"><summary>View assessment report</summary>{(() => { const report = asDetectorSummary(item.result_metadata); return report ? <div className="bulk-detector-summary"><div><span>ASSESSMENT</span><strong>{report.label ? report.label.replaceAll("_", " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase()) : "Pattern assessment"}</strong><small>Confidence: {report.confidence || "Not provided"}</small></div><div className="bulk-detector-scores"><span>AI-pattern signal <strong>{typeof report.ai_probability === "number" ? probability(report.ai_probability) : "—"}</strong></span><span>Human-pattern signal <strong>{typeof report.human_probability === "number" ? probability(report.human_probability) : "—"}</strong></span></div>{report.explanation && <p>{report.explanation}</p>}<small>Estimates only, not proof of authorship. {report.model_version ? `Model: ${report.model_version}` : ""}</small></div> : <p>Structured assessment details are not available for this file.</p>; })()}</details>}
-              {item.result_text && <details className="bulk-file-detail"><summary>Preview result</summary><pre>{item.result_text}</pre></details>}
+              {item.result_text && <details className="bulk-file-detail"><summary>Preview result</summary><pre>{item.result_text}</pre><button className="text-button" type="button" onClick={() => downloadBulkText(`${item.original_name.replace(/\\.[^.]+$/, "")}-clara-result.txt`, item.result_text || "")}>Download this result</button></details>}
             </div>)}</div>
             <div className="bulk-result-actions"><button className="button button-secondary" type="button" disabled={!selectedBulkIds.length || bulkBusy} onClick={() => void humanizeSelectedBulk()}>Humanize selected ({selectedBulkIds.length})</button><button className="button button-primary" type="button" disabled={bulkBatch.completed_files === 0} onClick={() => void downloadFile(`/api/v1/bulk/jobs/${bulkBatch.id}/download`,`clara-batch-${bulkBatch.id}.zip`).catch((e) => setNotice(e.message))}>Download results ZIP</button></div>
           </section>}
