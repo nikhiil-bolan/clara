@@ -159,11 +159,11 @@ class ProcessingAccessAndLimitsTests(TestCase):
         self.client.force_authenticate(user=self.owner)
 
     def test_cannot_create_job_for_another_users_document(self):
-        response = self.client.post("/api/v1/processing/jobs", {"feature": "ai_detector", "document_id": str(Document.objects.create(owner=self.other, title="Private", current_text="secret").id), "input_text": "secret"}, format="json")
+        response = self.client.post("/api/v1/processing/jobs/", {"feature": "ai_detector", "document_id": str(Document.objects.create(owner=self.other, title="Private", current_text="secret").id), "input_text": "secret"}, format="json")
         self.assertEqual(response.status_code, 404)
 
     def test_free_word_limit_is_enforced_before_queueing(self):
-        response = self.client.post("/api/v1/processing/jobs", {"feature": "vocabulary_enhance", "document_id": str(self.document.id), "input_text": "word " * 701}, format="json")
+        response = self.client.post("/api/v1/processing/jobs/", {"feature": "vocabulary_enhance", "document_id": str(self.document.id), "input_text": "word " * 701}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertIn("700 words", response.data["detail"])
 
