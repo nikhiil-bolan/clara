@@ -324,7 +324,9 @@ export default function Home() {
     event.target.value = "";
   }
 
-  const wordLimit = user?.plan === "plus" ? (accountUsage?.words_per_operation || 700) : user?.plan === "pro" ? 5000 : 700;
+  const wordLimit = user?.plan === "plus"
+    ? (accountUsage?.words_per_operation || planCatalog?.plans.find((plan) => plan.id === "plus")?.words_per_operation || 700)
+    : user?.plan === "pro" ? 5000 : 700;
   const wordCount = useMemo(() => text.trim() ? text.trim().split(/\s+/).length : 0, [text]);
 
   const fileStats = useMemo(() => ({
@@ -388,7 +390,7 @@ export default function Home() {
         </section>
         <div className="mode-switch" role="tablist" aria-label="Workspace mode">
           <button type="button" role="tab" aria-selected={mode === "single"} className={mode === "single" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("single")}><Icon name="file-text"/><span><strong>Single document</strong><small>Work with one piece of writing</small></span></button>
-          <button type="button" role="tab" aria-selected={mode === "bulk"} className={mode === "bulk" ? "mode-tab active" : "mode-tab"} disabled={user?.plan !== "pro"} onClick={() => { if (user?.plan === "pro") setMode("bulk"); }}><Icon name="folders"/><span><strong>Bulk processing</strong><small>Review a collection of files</small></span><span className="mode-new">{user?.plan === "pro" ? "PRO" : "PRO ONLY"}</span></button>
+          <button type="button" role="tab" aria-selected={mode === "bulk"} className={mode === "bulk" ? "mode-tab active" : "mode-tab"} disabled={user?.plan !== "pro" && user?.plan !== "plus"} onClick={() => { if (user?.plan === "pro" || user?.plan === "plus") setMode("bulk"); }}><Icon name="folders"/><span><strong>Bulk processing</strong><small>Review a collection of files</small></span><span className="mode-new">{user?.plan === "plus" ? "PLUS" : user?.plan === "pro" ? "PRO" : "PAID ONLY"}</span></button>
         </div>
 
         {mode === "single" ? <section className="single-workspace">
