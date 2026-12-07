@@ -21,7 +21,32 @@ ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
 MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
 
 
+def validate_file_signature(filename, data):
+    ext = os.path.splitext(filename)[1].lower()
+    if ext == '.pdf' and not data.startswith(b'%PDF-'):
+        raise ValueError(f'{filename}: file content does not match the PDF extension.')
+    if ext == '.rtf' and not data.lstrip().startswith(b'{\\rtf'):
+        raise ValueError(f'{filename}: file content does not match the RTF extension.')
+    if ext == '.docx':
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                names = set(archive.namelist())
+                if '[Content_Types].xml' not in names or 'word/document.xml' not in names:
+                    raise ValueError(f'{filename}: invalid DOCX document structure.')
+                infos = archive.infolist()
+                if len(infos) > 5000 or sum(info.file_size for info in infos) > 100 * 1024 * 1024:
+                    raise ValueError(f'{filename}: DOCX archive expands beyond the permitted safety limits.')
+                for info in infos:
+                    if info.file_size and (info.compress_size == 0 or info.file_size / info.compress_size > 100):
+                        raise ValueError(f'{filename}: DOCX contains a suspicious compression ratio.')
+        except zipfile.BadZipFile as exc:
+            raise ValueError(f'{filename}: invalid DOCX archive.') from exc
+    if ext in ('.txt', '.md'):
+        try: data.decode('utf-8-sig')
+        except UnicodeDecodeError as exc: raise ValueError(f'{filename}: text file must use UTF-8 encoding.') from exc
+
 def extracted_word_count(filename, data):
+    validate_file_signature(filename, data)
     ext = os.path.splitext(filename)[1].lower()
     stream = io.BytesIO(data)
     if ext in ('.txt', '.md'):
