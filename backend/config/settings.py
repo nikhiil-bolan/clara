@@ -80,3 +80,10 @@ PADDLE_PRICE_PRO_ANNUAL = os.getenv("PADDLE_PRICE_PRO_ANNUAL")
 if PADDLE_ENVIRONMENT not in {"sandbox", "production"}:
     from django.core.exceptions import ImproperlyConfigured
     raise ImproperlyConfigured("PADDLE_ENVIRONMENT must be sandbox or production.")
+
+# Bound multipart parsing before application-level per-file and batch validation.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 220 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+DATA_UPLOAD_MAX_NUMBER_FILES = 100
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000
+X_FRAME_OPTIONS = "DENY"
