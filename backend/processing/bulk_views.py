@@ -11,7 +11,13 @@ from .bulk_models import BulkBatch, BulkFile
 from .bulk_serializers import BulkBatchSerializer
 from .bulk_tasks import run_bulk_file, run_bulk_humanize, refresh_batch
 
-class BulkSubmitThrottle(ScopedRateThrottle):\n    scope = "bulk_submit"\n\nclass BulkRetryThrottle(ScopedRateThrottle):\n    scope = "bulk_retry"\n\nALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
+class BulkSubmitThrottle(ScopedRateThrottle):
+    scope = "bulk_submit"
+
+class BulkRetryThrottle(ScopedRateThrottle):
+    scope = "bulk_retry"
+
+ALLOWED = {'.txt','.docx','.pdf','.rtf','.md'}
 MAX_FILES=100; MAX_FILE=25*1024*1024; MAX_TOTAL=200*1024*1024
 
 
