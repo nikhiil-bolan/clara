@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
 import hashlib, json
 from .models import User, AuthSession, Subscription, BillingWebhookEvent
-from .billing import paddle_request, process_paddle_event, verify_paddle_signature
+from .billing import paddle_request, process_paddle_event, verify_paddle_signature, is_safe_paddle_url
 from .serializers import RegisterSerializer, LoginSerializer, RefreshSerializer, UserSerializer
 from .security import hash_password, verify_password, create_access_token, create_refresh_token, hash_refresh_token
 
@@ -144,7 +144,7 @@ def create_billing_checkout(request):
         })
         data = result.get("data") or {}
         checkout_url = (data.get("checkout") or {}).get("url")
-        if not checkout_url:
+        if not checkout_url or not is_safe_paddle_url(checkout_url):
             return Response({"detail": "Paddle did not return a checkout URL. Check the Paddle default payment link and product configuration."}, status=502)
         return Response({"checkout_url": checkout_url})
     except RuntimeError as exc:
@@ -163,7 +163,7 @@ def create_billing_portal(request):
         data = result.get("data") or {}
         urls = data.get("urls") or {}
         portal_url = (urls.get("general") or {}).get("overview")
-        if not portal_url:
+        if not portal_url or not is_safe_paddle_url(portal_url):
             return Response({"detail": "Paddle did not return a customer portal URL."}, status=502)
         return Response({"portal_url": portal_url})
     except RuntimeError as exc:
