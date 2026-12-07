@@ -111,7 +111,7 @@ export default function Home() {
 
   const loadDocuments = useCallback(async () => {
     setLoadingDocs(true);
-    try { const result = await api<{ items: ClaraDocument[]; total: number }>("/api/v1/documents/?limit=100&offset=0"); setDocuments(result.items); setDocumentsTotal(result.total); }
+    try { const result = await api<{ items: ClaraDocument[]; total: number }>("/api/v1/documents/?limit=100&offset=0"); setDocuments(result.items); setDocumentsTotal(result.total); setDocumentsHasMore(result.items.length < result.total); }
     catch (error) { setNotice(error instanceof Error ? error.message : "Could not load documents."); }
     finally { setLoadingDocs(false); }
   }, []);
