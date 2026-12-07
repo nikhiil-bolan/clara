@@ -52,3 +52,14 @@ class Subscription(models.Model):
     class Meta:
         db_table = "subscriptions"
         indexes = [models.Index(fields=["user", "status"], name="ix_sub_user_status")]
+
+
+class BillingWebhookEvent(models.Model):
+    event_id = models.CharField(max_length=128, primary_key=True)
+    event_type = models.CharField(max_length=96)
+    payload_sha256 = models.CharField(max_length=64)
+    received_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "billing_webhook_events"
