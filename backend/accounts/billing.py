@@ -86,7 +86,7 @@ def process_paddle_event(event):
     ).first()
     # Paddle may deliver notifications out of order. Subscription.updated_at
     # records the last accepted provider event time for Paddle subscriptions.
-    if existing and existing.updated_at and occurred_at <= existing.updated_at:
+    if existing and existing.provider_event_occurred_at and occurred_at <= existing.provider_event_occurred_at:
         return
     if not user_id and existing:
         user_id = str(existing.user_id)
@@ -152,9 +152,9 @@ def process_paddle_event(event):
             "current_period_start": _parse_period(data, "starts_at"),
             "current_period_end": _parse_period(data, "ends_at"),
             "cancel_at_period_end": bool(data.get("scheduled_change") and data["scheduled_change"].get("action") == "cancel"),
+            "provider_event_occurred_at": occurred_at,
         },
     )
-    Subscription.objects.filter(pk=subscription.pk).update(updated_at=occurred_at)
     sync_subscription_entitlement(subscription)
 
 
