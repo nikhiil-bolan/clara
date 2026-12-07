@@ -68,7 +68,6 @@ export default function Home() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const lastAutosavedSnapshot = useRef("");
   const previousJobStatus = useRef<string | null>(null);
-  const billingBusyState = useRef(false);
   const [billingBusy, setBillingBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
@@ -167,15 +166,13 @@ export default function Home() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const typing = !!target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (text.trim()) void saveDraft();
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-        if (!typing && text.trim() && !busy) { event.preventDefault(); void runOperation(selectedTool); }
+        if (text.trim() && !busy) { event.preventDefault(); void runOperation(selectedTool); }
         return;
       }
       if (event.key === "Escape") {
@@ -467,7 +464,7 @@ export default function Home() {
     {mobileNavOpen && <button className="mobile-nav-backdrop" type="button" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
 
     <section className="main-column">
-      <header className="topbar"><div className="breadcrumbs"><button className="mobile-nav-trigger" type="button" aria-label="Open navigation" onClick={() => setMobileNavOpen((open) => !open)}><Icon name="menu"/></button><span>Workspace</span><Icon name="chevron-right"/><strong>{mode === "single" ? "AI workspace" : "Bulk processing"}</strong></div><div className="topbar-actions"><button className="mobile-library-trigger" type="button" onClick={() => { setLibraryOpen(true); setMobileNavOpen(false); }}>Documents</button><button className="mobile-settings-trigger" type="button" onClick={() => setSettingsOpen(true)}>Settings</button><button className="mobile-signout-trigger" type="button" onClick={() => void signOut()}>Sign out</button><span className="connection-state"><i/>Signed in</span><span className="avatar-button" aria-label={`Signed in as ${user.email}`} title={user.email}>{(user.display_name || user.email).slice(0,1).toUpperCase()}</span></div></header>
+      <header className="topbar"><div className="breadcrumbs"><button className="mobile-nav-trigger" type="button" aria-label="Open navigation" onClick={() => setMobileNavOpen((open) => !open)}><Icon name="menu"/></button><span>Workspace</span><Icon name="chevron-right"/><strong>{mode === "single" ? "AI workspace" : "Bulk processing"}</strong></div><span className={`save-indicator save-${saveStatus}`} aria-live="polite">{saveStatus==="saving"?"Saving…":saveStatus==="error"?"Save failed":saveStatus==="saved"?`Saved${lastSavedAt?` · ${lastSavedAt.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:""}`:"Draft not saved yet"}</span><div className="topbar-actions"><button className="mobile-library-trigger" type="button" onClick={() => { setLibraryOpen(true); setMobileNavOpen(false); }}>Documents</button><button className="mobile-settings-trigger" type="button" onClick={() => setSettingsOpen(true)}>Settings</button><button className="mobile-signout-trigger" type="button" onClick={() => void signOut()}>Sign out</button><span className="connection-state"><i/>Signed in</span><span className="avatar-button" aria-label={`Signed in as ${user.email}`} title={user.email}>{(user.display_name || user.email).slice(0,1).toUpperCase()}</span></div></header>
       <div className="page-content unified-content">
         {showWelcome && <section className="welcome-card" aria-label="Welcome to CLARA"><div><span className="welcome-kicker">YOUR WORKSPACE IS READY</span><h2>Welcome to CLARA, {user.display_name || "writer"}.</h2><p>Start with a document, choose one of the four tools, and your drafts will be saved automatically when auto-save is enabled.</p><div className="welcome-steps"><span><b>01</b> Add your text</span><span><b>02</b> Choose a tool</span><span><b>03</b> Review your result</span></div></div><button className="icon-button" type="button" onClick={dismissWelcome} aria-label="Dismiss welcome message"><Icon name="x"/></button></section>}
         <section className="workspace-overview" aria-label="Workspace overview">
