@@ -1,7 +1,14 @@
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8000" : "")).replace(/\/$/, "");
+
+export function getApiUrl(path: string): string {
+  if (!API_BASE) {
+    throw new Error("CLARA API is not configured. Set NEXT_PUBLIC_API_BASE_URL before starting the frontend.");
+  }
+  return `${API_BASE}${path}`;
+}
 
 type RequestOptions = { method?: string; body?: unknown; auth?: boolean; retry?: boolean };
-export type ClaraUser = { id: string; email: string; display_name: string | null; status: string; plan: "free" | "pro"; created_at: string };
+export type ClaraUser = { id: string; email: string; display_name: string | null; status: string; plan: "free" | "pro" | "plus"; created_at: string };
 export type TokenResponse = { access_token: string; refresh_token: string; token_type: string; expires_in: number; user: ClaraUser };
 export type ClaraDocument = { id: string; title: string; current_text: string | null; character_count: number; created_at: string; updated_at: string };
 export type DocumentList = { items: ClaraDocument[]; total: number; limit: number; offset: number };
@@ -37,7 +44,7 @@ async function refreshSession(): Promise<boolean> {
   if (!refresh_token) return false;
   refreshInFlight = (async () => {
     try {
-      const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+      const response = await fetch(getApiUrl("/api/v1/auth/refresh"), {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ refresh_token }), cache: "no-store",
       });
@@ -58,12 +65,12 @@ export async function api<T = void>(path: string, options: RequestOptions = {}):
     if (options.auth !== false && getAccessToken()) headers.Authorization = `Bearer ${getAccessToken()}`;
     let response: Response;
     try {
-      response = await fetch(`${API_BASE}${path}`, {
+      response = await fetch(getApiUrl(path), {
         method: options.method || "GET", headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body), cache: "no-store",
       });
     } catch {
-      throw new Error(`Cannot reach the CLARA API at ${API_BASE}. Start the backend and check NEXT_PUBLIC_API_BASE_URL.`);
+      throw new Error(`Cannot reach the CLARA API. Start the backend and check NEXT_PUBLIC_API_BASE_URL.`);
     }
     if (response.status === 204) return undefined as T;
     const raw = await response.text();
@@ -99,7 +106,7 @@ export async function uploadFiles<T>(path: string, form: FormData): Promise<T> {
   const send = async () => {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (getAccessToken()) headers.Authorization = `Bearer ${getAccessToken()}`;
-    const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: form, cache: "no-store" });
+    const response = await fetch(getApiUrl(path), { method: "POST", headers, body: form, cache: "no-store" });
     const raw = await response.text();
     let data: unknown = null;
     try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
@@ -121,7 +128,7 @@ export async function uploadFiles<T>(path: string, form: FormData): Promise<T> {
 }
 
 export async function downloadFile(path: string, filename: string): Promise<void> {
-  const response = await fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${getAccessToken()}` }, cache: "no-store" });
+  const response = await fetch(getApiUrl(path), { headers: { Authorization: `Bearer ${getAccessToken()}` }, cache: "no-store" });
   if (!response.ok) {
     let message = `Download failed (${response.status}).`;
     try { const data = await response.json(); if (typeof data.detail === "string") message = data.detail; } catch { /* use fallback */ }

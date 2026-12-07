@@ -4,14 +4,18 @@ This checklist separates automated repository checks from environment-dependent 
 
 ## Automated evidence
 
-- [x] Frontend ESLint and production build pass on the current PR head.
-- [x] Django compile and system checks pass.
-- [x] Migration consistency check passes.
-- [x] CI applies migrations against PostgreSQL.
-- [x] Backend regression tests pass with PostgreSQL and Redis services.
+- [x] Frontend ESLint and production build pass on the current PR head (CI run #350).
+- [x] Django compile and system checks pass on the current PR head (CI run #350).
+- [x] Migration consistency check passes on the current PR head (CI run #350).
+- [x] CI applies migrations against PostgreSQL on the current PR head (CI run #350).
+- [x] Backend regression tests pass with PostgreSQL and Redis services on the current PR head (CI run #350).
 - [x] Processing API tests cover owner isolation and the Free word limit.
 - [x] Document tests cover owner-scoped search, pagination validation, version restore and ownership.
 - [x] Bulk tests cover retry ownership/limits and downloadable failure explanations.
+- [ ] Plus entitlement tests confirm active Plus subscriptions grant Plus only when the signed Paddle event contains a configured Plus price ID and approved higher limits.
+- [ ] Webhook tests reject unknown prices, mismatched plan metadata and conflicting price mappings without persisting an entitlement.
+- [ ] Plus single-operation, bulk submission, selected-file humanization and retry limits are enforced server-side.
+- [ ] Frontend Plus account typing, word-limit display and bulk workspace access match the backend plan catalog.
 - [x] Semantic-review and protected-detail checks have regression coverage.
 - [x] Detector evaluation metrics distinguish coverage from selective accuracy.
 
@@ -29,7 +33,7 @@ This checklist separates automated repository checks from environment-dependent 
 
 - [ ] Upload TXT, MD, DOCX, PDF and RTF files; verify per-file status and extracted text.
 - [ ] Test ZIP uploads, nested folders, duplicate names, malformed archives, encrypted entries and traversal paths.
-- [ ] Test per-file 25 MB, 100-page PDF, 200 MB batch and 5,000 combined extracted-word limits.
+- [ ] Test per-file 25 MB, 100-page PDF, 200 MB batch, Pro 5,000-word combined limit and the approved Plus combined-word limit.
 - [ ] Test a mixed-success batch and confirm successful results remain downloadable when other files fail.
 - [ ] Retry one failed file; confirm only that file is queued and the retry count increments.
 - [ ] Retry a file three times; confirm a fourth retry is rejected.
@@ -46,7 +50,17 @@ This checklist separates automated repository checks from environment-dependent 
 - [ ] Confirm preservation-review warnings appear when protected details are missing.
 - [ ] Confirm the feature works for Guest, Free and Pro limits.
 
-## 4. Account and subscriptions
+## 4. Account, settings and subscriptions
+
+- [ ] Open Settings from the bottom-left workspace sidebar and verify account, plan, usage, privacy and workspace information.
+- [ ] Verify Settings remains reachable from the mobile workspace header at phone widths.
+- [ ] Open Upgrade your plan from Settings and verify the current plan, usage, Pro billing intervals and disabled states are accurate.
+- [ ] Confirm Plus remains unavailable by default and checkout stays disabled until its higher limits, Paddle price IDs, API key and webhook secret are explicitly configured.
+- [ ] Verify Plus remains unavailable when either approved higher limit or the corresponding Paddle price ID is missing.
+- [ ] Verify Plus monthly and annual checkout use only their matching configured Paddle price IDs, and signed subscription webhooks independently verify the actual purchased price.
+- [ ] Verify signed Paddle subscription events grant the plan mapped to the actual configured purchased price, not client-supplied plan metadata.
+- [ ] Verify a Plus subscription grants the configured Plus per-operation and bulk limits, and cancellation returns the account to its highest remaining active paid plan.
+- [ ] Confirm Pro and Plus public pricing copy clearly states that paid checkout is not yet available until commercial and Paddle configuration is approved.
 
 Before checkout testing, configure the Paddle sandbox API key, webhook secret, approved monthly/annual price IDs, default checkout URL, and any approved custom checkout host. Never use live credentials for acceptance tests.
 

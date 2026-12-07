@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { getApiUrl } from "../lib/api";
 
 type Choice = "accepted" | "rejected";
-type GuestFeature = "ai_detector" | "ai_remover" | "human_language_rewrite";
+type GuestFeature = "ai_detector" | "ai_remover" | "human_language_rewrite" | "vocabulary_enhance";
 type GuestResult = {
   output_text: string | null;
   result_metadata: Record<string, unknown>;
@@ -15,6 +16,7 @@ const featureNames: Record<GuestFeature, string> = {
   ai_detector: "AI Detector",
   ai_remover: "AI Humanizer",
   human_language_rewrite: "Human Language Rewrite",
+  vocabulary_enhance: "Vocabulary Enhancement",
 };
 
 function readableLabel(value: string) {
@@ -50,7 +52,7 @@ export default function Home() {
     setResult(null);
     setBusy(true);
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000"}/api/v1/processing/jobs/guest`, {
+      const response = await fetch(getApiUrl("/api/v1/processing/jobs/guest"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ feature, input_text: text }),
@@ -133,15 +135,15 @@ export default function Home() {
         <div className="live-demo-card">
           <div className="demo-card-heading"><div><span className="demo-spark">✳</span><div><strong>Try the CLARA workspace</strong><small>A quick preview, right here on the page</small></div></div><span className="free-tag">FREE PREVIEW</span></div>
           <div className="demo-tool-tabs" role="group" aria-label="Choose a writing tool">
-            {(["ai_detector", "ai_remover", "human_language_rewrite"] as GuestFeature[]).map((item, index) => (
-              <button key={item} type="button" className={feature === item ? "demo-tab selected" : "demo-tab"} onClick={() => { setFeature(item); setResult(null); setError(""); }}><span>{["⌕", "↝", "Aa"][index]}</span>{featureNames[item]}</button>
+            {(["ai_detector", "ai_remover", "human_language_rewrite", "vocabulary_enhance"] as GuestFeature[]).map((item, index) => (
+              <button key={item} type="button" aria-pressed={feature === item} className={feature === item ? "demo-tab selected" : "demo-tab"} onClick={() => { setFeature(item); setResult(null); setError(""); }}><span>{["⌕", "↝", "Aa", "Aa"][index]}</span>{featureNames[item]}</button>
             ))}
           </div>
           <label className="demo-input-label" htmlFor="guest-writing">YOUR TEXT <span>{words} / 250 WORDS</span></label>
           <textarea id="guest-writing" value={text} onChange={(event) => { setText(event.target.value); setResult(null); }} placeholder="Paste a paragraph here to get started…" />
-          <div className="demo-card-footer"><span><i /> Your text is processed securely</span><button type="button" className="run-demo-button" disabled={busy || !text.trim() || words > 250} onClick={runGuest}>{busy ? "Working…" : "Run " + (feature === "ai_detector" ? "detection" : feature === "ai_remover" ? "humanizer" : "rewrite")} <span>→</span></button></div>
+          <div className="demo-card-footer"><span><i /> Your text is processed securely</span><button type="button" className="run-demo-button" disabled={busy || !text.trim() || words > 250} onClick={runGuest}>{busy ? "Working…" : "Run " + (feature === "ai_detector" ? "detection" : feature === "ai_remover" ? "humanizer" : feature === "vocabulary_enhance" ? "vocabulary enhancement" : "rewrite")} <span>→</span></button></div>
           {error && <p role="alert" className="demo-error">{error}</p>}
-          {result && <div className="demo-result" aria-live="polite"><div className="result-heading"><strong>{feature === "ai_detector" ? "Your detection assessment" : "Your revised writing"}</strong><span>COMPLETE</span></div>{result.output_text && <textarea aria-label="CLARA result" readOnly value={result.output_text} />}{metadata.length > 0 && <div className="result-metrics">{metadata.map(([key, value]) => <div key={key}><small>{readableLabel(key)}</small><strong>{readableValue(value)}</strong></div>)}</div>}<p>{result.notice}</p></div>}
+          {result && <div className="demo-result" aria-live="polite"><div className="result-heading"><strong>{feature === "ai_detector" ? "Your detection assessment" : feature === "vocabulary_enhance" ? "Your vocabulary suggestions" : "Your revised writing"}</strong><span>COMPLETE</span></div>{result.output_text && <textarea aria-label="CLARA result" readOnly value={result.output_text} />}{metadata.length > 0 && <div className="result-metrics">{metadata.map(([key, value]) => <div key={key}><small>{readableLabel(key)}</small><strong>{readableValue(value)}</strong></div>)}</div>}<p>{result.notice}</p></div>}
           <p className="demo-disclaimer">Guest preview: up to 250 words per operation. <Link href="/workspace">Create a free account</Link> for a 700-word limit.</p>
         </div>
       </section>
@@ -161,11 +163,11 @@ export default function Home() {
       <section className="pricing-section" id="plans">
         <div className="pricing-heading"><div className="section-eyebrow">SIMPLE, TRANSPARENT PLANS</div><h2>Room to write.<br /><em>At every stage.</em></h2><p>Start free. Move up when your work needs more room.</p></div>
         <div className="pricing-grid">
-          <article className="pricing-card"><div className="pricing-card-top"><span>01 / GET STARTED</span><span className="plan-status">AVAILABLE</span></div><h3>Free</h3><p className="pricing-description">Everything you need to begin working with CLARA.</p><div className="price-value">₹0 <small>/ forever</small></div><Link className="plan-button plan-button-light" href="/workspace">Get started free <span>→</span></Link><div className="plan-divider" /><small className="included-label">INCLUDED</small><ul><li>700 words per operation</li><li>AI Detector</li><li>AI Humanizer</li><li>Human Language Rewrite</li><li>Personal workspace and history</li><li>Bulk processing not included</li></ul></article>
-          <article className="pricing-card pricing-pro"><div className="pricing-card-top"><span>02 / FOR MORE WORK</span><span className="plan-status plan-status-soon">COMING SOON</span></div><h3>Pro</h3><p className="pricing-description">More capacity and batch workflows for focused work.</p><div className="price-value">Coming soon</div><Link className="plan-button plan-button-dark" href="/workspace">Explore CLARA <span>→</span></Link><div className="plan-divider" /><small className="included-label">PLANNED BENEFITS</small><ul><li>5,000 words per operation</li><li>AI Detector and Humanizer</li><li>Human Language Rewrite</li><li>Bulk processing up to 5,000 combined words</li><li>Multiple files per batch</li><li>Priority access to new tools</li></ul></article>
-          <article className="pricing-card pricing-plus"><div className="pricing-card-top"><span>03 / FOR POWER USERS</span><span className="plan-status plan-status-soon">COMING SOON</span></div><h3>Plus</h3><p className="pricing-description">A higher-capacity plan for demanding writing workflows.</p><div className="price-value">Coming soon</div><Link className="plan-button plan-button-light" href="/workspace">Discover CLARA <span>→</span></Link><div className="plan-divider" /><small className="included-label">PLANNED DIRECTION</small><ul><li>Higher limits than Pro</li><li>Expanded workflow capacity</li><li>All core writing tools</li><li>Designed for heavier usage</li><li>Plan details announced before launch</li></ul></article>
+          <article className="pricing-card"><div className="pricing-card-top"><span>01 / GET STARTED</span><span className="plan-status">AVAILABLE</span></div><h3>Free</h3><p className="pricing-description">Everything you need to begin working with CLARA.</p><div className="price-value">₹0 <small>/ forever</small></div><Link className="plan-button plan-button-light" href="/workspace">Get started free <span>→</span></Link><div className="plan-divider" /><small className="included-label">INCLUDED</small><ul><li>700 words per operation</li><li>AI Detector</li><li>AI Humanizer</li><li>Human Language Rewrite</li><li>Vocabulary Enhancement</li><li>Personal workspace and history</li><li>Bulk processing not included</li></ul></article>
+          <article className="pricing-card pricing-pro"><div className="pricing-card-top"><span>02 / FOR MORE WORK</span><span className="plan-status plan-status-soon">NOT AVAILABLE YET</span></div><h3>Pro</h3><p className="pricing-description">More capacity and batch workflows for focused work.</p><div className="price-value">Pricing to be announced</div><Link className="plan-button plan-button-dark" href="/workspace">View upgrade options <span>→</span></Link><div className="plan-divider" /><small className="included-label">PLANNED BENEFITS</small><ul><li>5,000 words per operation</li><li>AI Detector and Humanizer</li><li>Human Language Rewrite</li><li>Vocabulary Enhancement</li><li>Bulk processing up to 5,000 combined words</li><li>Multiple files per batch</li><li>Priority access to new tools</li></ul></article>
+          <article className="pricing-card pricing-plus"><div className="pricing-card-top"><span>03 / FOR POWER USERS</span><span className="plan-status plan-status-soon">PLANNED TIER</span></div><h3>Plus</h3><p className="pricing-description">A higher-capacity plan for demanding writing workflows.</p><div className="price-value">Pricing to be announced</div><Link className="plan-button plan-button-light" href="/workspace">View plan details <span>→</span></Link><div className="plan-divider" /><small className="included-label">PLANNED DIRECTION</small><ul><li>Higher limits than Pro</li><li>Expanded workflow capacity</li><li>All core writing tools</li><li>Designed for heavier usage</li><li>Plan details announced before launch</li></ul></article>
         </div>
-        <p className="pricing-footnote">Each word allowance applies per operation. Pro bulk processing is capped at 5,000 combined extracted words. Paid plans are not yet available for purchase.</p>
+        <p className="pricing-footnote">Each word allowance applies per operation. Pro bulk processing is capped at 5,000 combined extracted words. Pro and Plus purchases are not enabled yet. Pro pricing, Plus entitlements and both plans’ billing configuration must be finalized before checkout opens.</p>
       </section>
 
       <section className="faq-section" id="faq"><div className="faq-heading"><div className="section-eyebrow">A FEW GOOD QUESTIONS</div><h2>Good to know.<br /><em>Before you begin.</em></h2><p>Still have a question? Start in your CLARA workspace.</p><Link href="/workspace">Open CLARA ↗</Link></div><div className="faq-list"><details><summary>What can I do with CLARA? <span>＋</span></summary><p>CLARA brings AI detection, AI humanization and human-language rewriting into one workspace. Vocabulary Enhancement helps refine word choice while preserving your meaning and tone.</p></details><details><summary>How do the word limits work? <span>＋</span></summary><p>Word limits apply to each operation. Guest previews support up to 250 words, Free accounts support 700 words, and Pro accounts support up to 5,000 words per operation.</p></details><details><summary>Can I process multiple files at once? <span>＋</span></summary><p>Bulk processing is available to Pro accounts, with a limit of 5,000 combined extracted words per batch.</p></details><details><summary>Does an AI detection result prove who wrote something? <span>＋</span></summary><p>No. AI detection is an estimate based on patterns in text. It cannot conclusively establish authorship and should be interpreted with context.</p></details><details><summary>Are paid plans available now? <span>＋</span></summary><p>Not yet. Pro and Plus are being prepared. Their pricing and final feature details will be published before subscriptions open.</p></details></div></section>

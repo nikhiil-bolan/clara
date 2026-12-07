@@ -193,3 +193,84 @@ class DetectorEvaluationMetricTests(SimpleTestCase):
             evaluate_detector_records([])
         with self.assertRaises(ValueError):
             evaluate_detector_records([{"true_label": "unknown", "predicted_label": "ai"}])
+
+from django.test import override_settings
+from processing.bulk_models import BulkBatch, BulkFile
+
+class PlusEntitlementTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(email="plus-limits@example.com", password_hash="unused", plan="plus")
+        self.document = Document.objects.create(
+            owner=self.user, title="Plus source", original_text="word " * 6000,
+            current_text="word " * 6000, character_count=30000,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    @override_settings(CLARA_PLUS_WORD_LIMIT=10000)
+    @patch("processing.views.run_processing_job.delay")
+    def test_plus_single_operation_can_exceed_pro_limit(self, enqueue):
+        response = self.client.post(
+            "/api/v1/processing/jobs/",
+            {"feature": "vocabulary_enhance", "document_id": str(self.document.id), "input_text": "word " * 5001},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 202)
+        enqueue.assert_called_once()
+
+    @override_settings(CLARA_PLUS_WORD_LIMIT=5000)
+    def test_plus_single_operation_fails_closed_without_higher_limit(self):
+        response = self.client.post(
+            "/api/v1/processing/jobs/",
+            {"feature": "vocabulary_enhance", "document_id": str(self.document.id), "input_text": "short input"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 503)
+
+    @override_settings(CLARA_PLUS_BULK_WORD_LIMIT=10000)
+    @patch("processing.bulk_views.run_bulk_humanize.delay")
+    def test_plus_can_humanize_selected_bulk_files(self, enqueue):
+        batch = BulkBatch.objects.create(owner=self.user, action="detect", total_files=1, status="completed")
+        item = BulkFile.objects.create(
+            batch=batch, original_name="essay.txt", relative_path="essay.txt",
+            status="completed", operation="detect", document=self.document,
+        )
+        response = self.client.post(
+            f"/api/v1/bulk/jobs/{batch.id}/humanize",
+            {"file_ids": [str(item.id)]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 202)
+        enqueue.assert_called_once_with(str(item.id))
+
+    @patch("processing.bulk_views.run_bulk_file.delay")
+    def test_pro_retry_cannot_bypass_current_bulk_word_limit(self, enqueue):
+        self.user.plan = "pro"
+        self.user.save(update_fields=["plan"])
+        document = Document.objects.create(
+            owner=self.user, title="Oversized retry", original_text="word " * 5001,
+            current_text="word " * 5001, character_count=25005,
+        )
+        batch = BulkBatch.objects.create(owner=self.user, action="detect", total_files=1, status="failed")
+        item = BulkFile.objects.create(
+            batch=batch, original_name="essay.txt", relative_path="essay.txt",
+            status="failed", operation="detect", document=document,
+        )
+        response = self.client.post(f"/api/v1/bulk/jobs/{batch.id}/files/{item.id}/retry")
+        self.assertEqual(response.status_code, 400)
+        enqueue.assert_not_called()
+
+    @override_settings(CLARA_PLUS_BULK_WORD_LIMIT=5000)
+    def test_plus_bulk_humanize_fails_closed_without_higher_limit(self):
+        batch = BulkBatch.objects.create(owner=self.user, action="detect", total_files=1, status="completed")
+        item = BulkFile.objects.create(
+            batch=batch, original_name="essay.txt", relative_path="essay.txt",
+            status="completed", operation="detect", document=self.document,
+        )
+        response = self.client.post(
+            f"/api/v1/bulk/jobs/{batch.id}/humanize",
+            {"file_ids": [str(item.id)]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 503)
+

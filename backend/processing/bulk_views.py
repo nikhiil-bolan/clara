@@ -1,4 +1,5 @@
 import io, json, os, zipfile, stat, re
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.http import HttpResponse
 from django.db import transaction
@@ -145,12 +146,15 @@ def collect_uploads(request):
 def create_bulk_batch(request):
     action=request.data.get('action','detect')
     if action not in ('detect','humanize','both'): return Response({'detail':'Action must be detect, humanize or both.'},status=400)
-    if request.user.plan != 'pro': return Response({'detail':'Bulk processing is available on the Pro plan only.'},status=403)
+    if request.user.plan not in {'pro', 'plus'}: return Response({'detail':'Bulk processing requires a paid plan.'},status=403)
     try:
         entries=collect_uploads(request)
         total_words=sum(extracted_word_count(path, data) for path, data in entries)
-        if total_words > 5000:
-            return Response({'detail':f'This Pro bulk batch allows up to 5,000 combined extracted words. Your files contain {total_words:,} words. Nothing was queued.'},status=400)
+        bulk_limit = settings.CLARA_PLUS_BULK_WORD_LIMIT if request.user.plan == 'plus' else 5000
+        if bulk_limit <= 0 or (request.user.plan == 'plus' and bulk_limit <= 5000):
+            return Response({'detail':'Bulk processing is not configured for this plan.'},status=503)
+        if total_words > bulk_limit:
+            return Response({'detail':f'This {request.user.plan.title()} bulk batch allows up to {bulk_limit:,} combined extracted words. Your files contain {total_words:,} words. Nothing was queued.'},status=400)
     except (ValueError, OSError) as exc: return Response({'detail':str(exc)},status=400)
     with transaction.atomic():
         batch=BulkBatch.objects.create(owner=request.user,action=action,total_files=len(entries),status='queued')
@@ -176,8 +180,10 @@ def create_bulk_batch(request):
 @permission_classes([IsAuthenticated])
 @throttle_classes([BulkRetryThrottle])
 def retry_bulk_file(request, batch_id, file_id):
-    if request.user.plan != 'pro':
-        return Response({'detail': 'Bulk retries require an active Pro plan.'}, status=403)
+    if request.user.plan not in {'pro', 'plus'}:
+        return Response({'detail': 'Bulk retries require an active paid plan.'}, status=403)
+    if request.user.plan == 'plus' and settings.CLARA_PLUS_BULK_WORD_LIMIT <= 5000:
+        return Response({'detail': 'Plus bulk entitlements are not configured.'}, status=503)
     with transaction.atomic():
         batch = BulkBatch.objects.select_for_update().filter(pk=batch_id, owner=request.user).first()
         if batch is None:
@@ -187,6 +193,25 @@ def retry_bulk_file(request, batch_id, file_id):
             return Response({'detail': 'File not found in this batch.'}, status=404)
         if item.status != 'failed':
             return Response({'detail': 'Only failed files can be retried.'}, status=409)
+        retry_word_limit = settings.CLARA_PLUS_BULK_WORD_LIMIT if request.user.plan == 'plus' else 5000
+        if retry_word_limit <= 0 or (request.user.plan == 'plus' and retry_word_limit <= 5000):
+            return Response({'detail': 'Bulk processing is not configured for this plan.'}, status=503)
+        try:
+            if item.document_id:
+                source_text = item.document.original_text or item.document.current_text or ''
+                retry_words = len(source_text.split())
+            elif item.file:
+                item.file.open('rb')
+                try:
+                    retry_words = extracted_word_count(item.original_name, item.file.read())
+                finally:
+                    item.file.close()
+            else:
+                retry_words = 0
+        except (ValueError, OSError):
+            return Response({'detail': 'The original file could not be validated for this plan limit. Upload it again as a new batch.'}, status=400)
+        if retry_words > retry_word_limit:
+            return Response({'detail': f'This {request.user.plan.title()} bulk retry allows up to {retry_word_limit:,} words for the file. Nothing was queued.'}, status=400)
         if item.retry_count >= 3:
             return Response({'detail': 'This file has reached the maximum of 3 retry attempts. Review the failure explanation or upload the corrected file as a new batch.'}, status=429)
         item.status = 'queued'
@@ -225,7 +250,11 @@ def get_bulk_batch(request,batch_id):
 @permission_classes([IsAuthenticated])
 @throttle_classes([BulkRetryThrottle])
 def humanize_bulk_files(request,batch_id):
-    if request.user.plan != 'pro': return Response({'detail':'Bulk processing requires an active Pro plan.'},status=403)
+    if request.user.plan not in {'pro', 'plus'}:
+        return Response({'detail':'Bulk processing requires an active paid plan.'},status=403)
+    bulk_limit = settings.CLARA_PLUS_BULK_WORD_LIMIT if request.user.plan == 'plus' else 5000
+    if bulk_limit <= 0 or (request.user.plan == 'plus' and bulk_limit <= 5000):
+        return Response({'detail':'Bulk processing is not configured for this plan.'},status=503)
     batch=BulkBatch.objects.filter(pk=batch_id,owner=request.user).first()
     if not batch: return Response({'detail':'Bulk batch not found.'},status=404)
     ids=request.data.get('file_ids')
@@ -234,6 +263,9 @@ def humanize_bulk_files(request,batch_id):
         return Response({'detail':'The selected file list is invalid or contains duplicates.'},status=400)
     items=list(batch.files.filter(id__in=ids,status='completed',document__isnull=False))
     if len(items)!=len(ids): return Response({'detail':'One or more selected files are unavailable or not ready.'},status=400)
+    selected_words = sum(len((item.document.original_text or item.document.current_text or '').split()) for item in items)
+    if selected_words > bulk_limit:
+        return Response({'detail':f'This {request.user.plan.title()} bulk operation allows up to {bulk_limit:,} combined words.'},status=400)
     for item in items:
         item.status='queued'; item.operation='humanize'; item.error_message=None; item.completed_at=None; item.result_text=None; item.save(update_fields=['status','operation','error_message','completed_at','result_text'])
         try: run_bulk_humanize.delay(str(item.id))

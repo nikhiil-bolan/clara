@@ -82,3 +82,13 @@ jobs:
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py migrate --noinput
       - run: python manage.py test accounts documents processing services --verbosity 2
+
+  docker:
+    name: Production container image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend production image
+        run: docker build --tag clara-backend:ci ./backend
+      - name: Build frontend production image
+        run: docker build --tag clara-frontend:ci --build-arg NEXT_PUBLIC_API_BASE_URL=https://api.clara.example ./frontend

@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.utils.dateparse import parse_datetime
+from django.utils import timezone
 
 from .models import Subscription
 from .subscriptions import sync_subscription_entitlement
@@ -76,7 +77,17 @@ def process_paddle_event(event):
         return
     custom = data.get("custom_data") or {}
     user_id = custom.get("user_id")
-    existing = Subscription.objects.filter(provider="paddle", provider_subscription_id=subscription_id).first()
+    occurred_at_raw = event.get("occurred_at")
+    occurred_at = parse_datetime(occurred_at_raw) if isinstance(occurred_at_raw, str) else None
+    if occurred_at is None or timezone.is_naive(occurred_at):
+        raise ValueError("Paddle subscription event is missing a valid occurred_at timestamp.")
+    existing = Subscription.objects.select_for_update().filter(
+        provider="paddle", provider_subscription_id=subscription_id
+    ).first()
+    # Paddle may deliver notifications out of order. Subscription.updated_at
+    # records the last accepted provider event time for Paddle subscriptions.
+    if existing and existing.provider_event_occurred_at and occurred_at <= existing.provider_event_occurred_at:
+        return
     if not user_id and existing:
         user_id = str(existing.user_id)
     if not user_id:
@@ -87,6 +98,42 @@ def process_paddle_event(event):
                 user_id = str(existing.user_id)
     if not user_id:
         raise ValueError("Paddle subscription event did not identify a CLARA account.")
+    # Never grant access from custom_data alone. Resolve the entitlement from the
+    # actual Paddle price attached to the signed subscription event.
+    configured_prices = {}
+    for price_id, configured_plan in (
+        (settings.PADDLE_PRICE_PRO_MONTHLY, "pro"),
+        (settings.PADDLE_PRICE_PRO_ANNUAL, "pro"),
+        (settings.PADDLE_PRICE_PLUS_MONTHLY, "plus"),
+        (settings.PADDLE_PRICE_PLUS_ANNUAL, "plus"),
+    ):
+        if not price_id:
+            continue
+        previous_plan = configured_prices.get(price_id)
+        if previous_plan is not None and previous_plan != configured_plan:
+            raise ValueError("A Paddle price ID cannot be assigned to multiple CLARA plans.")
+        configured_prices[price_id] = configured_plan
+    items = data.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError("Paddle subscription event is missing its purchased price.")
+    purchased_plans = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Paddle subscription event contains an invalid item.")
+        price = item.get("price")
+        price_id = price.get("id") if isinstance(price, dict) else item.get("price_id")
+        resolved_plan = configured_prices.get(price_id)
+        if resolved_plan is None:
+            raise ValueError("Paddle subscription contains a price that is not configured for CLARA.")
+        purchased_plans.add(resolved_plan)
+    if len(purchased_plans) != 1:
+        raise ValueError("Paddle subscription contains conflicting CLARA plan prices.")
+    plan = purchased_plans.pop()
+    declared_plan = custom.get("plan")
+    if declared_plan is not None and declared_plan != plan:
+        raise ValueError("Paddle subscription metadata does not match its purchased price.")
+    if plan == "plus" and (settings.CLARA_PLUS_WORD_LIMIT <= 5000 or settings.CLARA_PLUS_BULK_WORD_LIMIT <= 5000):
+        raise ValueError("Plus entitlements are not configured; refusing to grant Plus access.")
     from .models import User
     user = User.objects.filter(pk=user_id).first()
     if user is None:
@@ -100,11 +147,12 @@ def process_paddle_event(event):
         defaults={
             "user": user,
             "provider_customer_id": data.get("customer_id") or (existing.provider_customer_id if existing else None),
-            "plan": "pro",
+            "plan": plan,
             "status": subscription_status,
             "current_period_start": _parse_period(data, "starts_at"),
             "current_period_end": _parse_period(data, "ends_at"),
             "cancel_at_period_end": bool(data.get("scheduled_change") and data["scheduled_change"].get("action") == "cancel"),
+            "provider_event_occurred_at": occurred_at,
         },
     )
     sync_subscription_entitlement(subscription)

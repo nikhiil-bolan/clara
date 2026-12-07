@@ -13,6 +13,7 @@ from .tasks import run_processing_job
 from documents.models import Document
 from services.feature_pipeline import run_feature
 from services.model_gateway import ModelNotConfigured, ModelGatewayError
+from django.conf import settings
 
 WORD_LIMITS = {"guest": 250, "free": 700, "pro": 5000}
 
@@ -85,8 +86,10 @@ def create_job(request):
     if doc is None:
         return Response({"detail": "Document not found"}, status=404)
 
-    plan = request.user.plan if request.user.plan in {"free", "pro"} else "free"
-    limit = WORD_LIMITS[plan]
+    plan = request.user.plan if request.user.plan in {"free", "pro", "plus"} else "free"
+    limit = settings.CLARA_PLUS_WORD_LIMIT if plan == "plus" else WORD_LIMITS[plan]
+    if limit <= 0 or (plan == "plus" and limit <= WORD_LIMITS["pro"]):
+        return Response({"detail": "Your plan entitlements are not configured. Please contact support."}, status=503)
     words = count_words(data["input_text"])
     if words > limit:
         return Response({"detail": f"This {plan.title()} operation allows up to {limit:,} words. Your text contains {words:,} words. Nothing was processed."}, status=400)

@@ -88,8 +88,8 @@ def usage_summary(request):
     operations = jobs.count() + bulk_files.count()
     words = sum(len((job.input_text or "").split()) for job in jobs.only("input_text").iterator())
     words += sum(len((item.document.original_text or "").split()) for item in bulk_files.select_related("document").iterator() if item.document_id)
-    plan = request.user.plan if request.user.plan in {"free", "pro"} else "free"
-    allowance = {"free": 700, "pro": 5000}[plan]
+    plan = request.user.plan if request.user.plan in {"free", "pro", "plus"} else "free"
+    allowance = {"free": 700, "pro": 5000, "plus": settings.CLARA_PLUS_WORD_LIMIT}.get(plan, 700)
     return Response({
         "plan": plan, "period_start": start, "operations_completed": operations,
         "single_operations": jobs.count(), "bulk_files_completed": bulk_files.count(),
@@ -101,16 +101,25 @@ def usage_summary(request):
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def plan_catalog(request):
+    plus_limit = settings.CLARA_PLUS_WORD_LIMIT
+    plus_bulk_limit = settings.CLARA_PLUS_BULK_WORD_LIMIT
+    plus_monthly = bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PLUS_MONTHLY and plus_limit > 5000 and plus_bulk_limit > 5000)
+    plus_annual = bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PLUS_ANNUAL and plus_limit > 5000 and plus_bulk_limit > 5000)
+    plus_entitlements_ready = plus_limit > 5000 and plus_bulk_limit > 5000
     return Response({
         "plans": [
-            {"id": "free", "name": "Free", "words_per_operation": 700, "bulk_processing": False, "price": None, "currency": None},
-            {"id": "pro", "name": "Pro", "words_per_operation": 5000, "bulk_processing": True, "bulk_word_limit": 5000, "price": None, "currency": None},
+            {"id": "free", "name": "Free", "words_per_operation": 700, "bulk_processing": False, "price": None, "currency": None, "available": True},
+            {"id": "pro", "name": "Pro", "words_per_operation": 5000, "bulk_processing": True, "bulk_word_limit": 5000, "price": None, "currency": None, "available": True},
+            {"id": "plus", "name": "Plus", "words_per_operation": plus_limit if plus_entitlements_ready else None, "bulk_processing": plus_entitlements_ready, "bulk_word_limit": plus_bulk_limit if plus_entitlements_ready else None, "price": None, "currency": None, "available": plus_monthly or plus_annual, "monthly_enabled": plus_monthly, "annual_enabled": plus_annual},
         ],
         "billing_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and (settings.PADDLE_PRICE_PRO_MONTHLY or settings.PADDLE_PRICE_PRO_ANNUAL)),
         "monthly_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PRO_MONTHLY),
         "annual_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PRO_ANNUAL),
-        "message": "Paddle checkout uses configured monthly and annual price IDs. Live payments require an approved Paddle merchant account and verified checkout settings.",
+        "plus_monthly_enabled": plus_monthly,
+        "plus_annual_enabled": plus_annual,
+        "message": "Paid checkout is available only for configured Paddle price IDs and approved plan entitlements.",
     })
+
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
@@ -131,19 +140,25 @@ def subscription_summary(request):
 @permission_classes([IsAuthenticated])
 @throttle_classes([BillingCheckoutThrottle])
 def create_billing_checkout(request):
-    if request.user.plan == "pro":
-        return Response({"detail": "Your account already has Pro access. Use Manage subscription to view or change your billing."}, status=409)
+    target_plan = request.data.get("plan", "pro")
+    if target_plan not in {"pro", "plus"}:
+        return Response({"detail": "Choose a valid paid plan."}, status=400)
+    if request.user.plan == target_plan or (request.user.plan == "plus" and target_plan == "pro"):
+        return Response({"detail": "Your account already has this plan or a higher plan. Use Manage subscription to view your billing."}, status=409)
     interval = request.data.get("interval", "monthly")
     if interval not in {"monthly", "annual"}:
         return Response({"detail": "Choose monthly or annual billing."}, status=400)
-    price_id = settings.PADDLE_PRICE_PRO_MONTHLY if interval == "monthly" else settings.PADDLE_PRICE_PRO_ANNUAL
+    if target_plan == "plus" and (settings.CLARA_PLUS_WORD_LIMIT <= 5000 or settings.CLARA_PLUS_BULK_WORD_LIMIT <= 5000):
+        return Response({"detail": "Plus is not available until its higher usage and bulk entitlements are finalized."}, status=503)
+    price_id = (settings.PADDLE_PRICE_PRO_MONTHLY if interval == "monthly" else settings.PADDLE_PRICE_PRO_ANNUAL) if target_plan == "pro" else (settings.PADDLE_PRICE_PLUS_MONTHLY if interval == "monthly" else settings.PADDLE_PRICE_PLUS_ANNUAL)
     if not settings.PADDLE_API_KEY or not settings.PADDLE_WEBHOOK_SECRET or not price_id:
         return Response({"detail": "Paddle checkout is not configured for this billing interval yet."}, status=503)
     try:
         result = paddle_request("POST", "/transactions", {
             "items": [{"price_id": price_id, "quantity": 1}],
-            "custom_data": {"user_id": str(request.user.id), "plan": "pro", "billing_interval": interval},
+            "custom_data": {"user_id": str(request.user.id), "plan": target_plan, "billing_interval": interval},
             "collection_mode": "automatic",
+            "enable_checkout": True,
             "checkout": {"url": None},
         })
         data = result.get("data") or {}
