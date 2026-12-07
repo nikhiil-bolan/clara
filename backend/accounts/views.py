@@ -107,7 +107,7 @@ def plan_catalog(request):
         "billing_enabled": bool(settings.PADDLE_API_KEY and (settings.PADDLE_PRICE_PRO_MONTHLY or settings.PADDLE_PRICE_PRO_ANNUAL)),
         "monthly_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_PRICE_PRO_MONTHLY),
         "annual_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_PRICE_PRO_ANNUAL),
-        "message": "Checkout will be enabled after the payment provider, merchant account and published prices are configured.",
+        "message": "Paddle checkout uses configured monthly and annual price IDs. Live payments require an approved Paddle merchant account and verified checkout settings.",
     })
 
 @api_view(["GET"])
