@@ -58,8 +58,6 @@ def guest_process(request):
     })
 
 
-# ScopedRateThrottle reads this attribute from the view before entering the handler.
-create_job.throttle_scope = "authenticated_processing"
 guest_process.throttle_scope = "guest_ai"
 
 @api_view(["GET", "POST"])
