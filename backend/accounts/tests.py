@@ -215,3 +215,42 @@ class PaddleCheckoutTests(TestCase):
         self.user.save(update_fields=["plan"])
         response = self.client.post("/api/v1/auth/billing/checkout", {"interval": "monthly"}, format="json")
         self.assertEqual(response.status_code, 409)
+
+class PlusPlanCatalogTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    @override_settings(
+        CLARA_PLUS_WORD_LIMIT=12000,
+        CLARA_PLUS_BULK_WORD_LIMIT=0,
+        PADDLE_API_KEY="test-api-key",
+        PADDLE_WEBHOOK_SECRET="test-webhook-secret",
+        PADDLE_PRICE_PLUS_MONTHLY="pri_plus_monthly",
+    )
+    def test_plus_catalog_hides_partial_entitlements(self):
+        response = self.client.get("/api/v1/auth/plans")
+        self.assertEqual(response.status_code, 200)
+        plus = next(plan for plan in response.data["plans"] if plan["id"] == "plus")
+        self.assertFalse(plus["available"])
+        self.assertIsNone(plus["words_per_operation"])
+        self.assertFalse(plus["bulk_processing"])
+        self.assertIsNone(plus["bulk_word_limit"])
+        self.assertFalse(response.data["plus_monthly_enabled"])
+
+    @override_settings(
+        CLARA_PLUS_WORD_LIMIT=12000,
+        CLARA_PLUS_BULK_WORD_LIMIT=20000,
+        PADDLE_API_KEY="test-api-key",
+        PADDLE_WEBHOOK_SECRET="test-webhook-secret",
+        PADDLE_PRICE_PLUS_MONTHLY="pri_plus_monthly",
+    )
+    def test_plus_catalog_exposes_only_approved_higher_limits(self):
+        response = self.client.get("/api/v1/auth/plans")
+        self.assertEqual(response.status_code, 200)
+        plus = next(plan for plan in response.data["plans"] if plan["id"] == "plus")
+        self.assertTrue(plus["available"])
+        self.assertEqual(plus["words_per_operation"], 12000)
+        self.assertTrue(plus["bulk_processing"])
+        self.assertEqual(plus["bulk_word_limit"], 20000)
+        self.assertTrue(response.data["plus_monthly_enabled"])
+
