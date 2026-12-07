@@ -6,18 +6,19 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR.parent / ".env")
 load_dotenv(BASE_DIR / ".env")
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-secret-before-use")
-if os.getenv("DJANGO_ENV", "development").lower() == "production" and SECRET_KEY == "dev-only-change-this-secret-before-use":
-    from django.core.exceptions import ImproperlyConfigured
-    raise ImproperlyConfigured("SECRET_KEY must be configured in production.")
 DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 DJANGO_ENV = os.getenv("DJANGO_ENV", "development").lower()
 ALLOWED_HOSTS = [x.strip() for x in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if x.strip()]
-if DJANGO_ENV == "production" and DEBUG:
+if DJANGO_ENV == "production":
     from django.core.exceptions import ImproperlyConfigured
-    raise ImproperlyConfigured("DEBUG must be false in production.")
-if DJANGO_ENV == "production" and not ALLOWED_HOSTS:
-    from django.core.exceptions import ImproperlyConfigured
-    raise ImproperlyConfigured("ALLOWED_HOSTS must contain the production hostnames.")
+    if DEBUG:
+        raise ImproperlyConfigured("DEBUG must be false in production.")
+    if not SECRET_KEY or SECRET_KEY == "dev-only-change-this-secret-before-use":
+        raise ImproperlyConfigured("A unique SECRET_KEY must be configured in production.")
+    if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:
+        raise ImproperlyConfigured("ALLOWED_HOSTS must contain explicit production hostnames.")
+    if any("localhost" in origin or "127.0.0.1" in origin for origin in CORS_ALLOWED_ORIGINS):
+        raise ImproperlyConfigured("CORS_ALLOWED_ORIGINS must contain only production frontend origins.")
 INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth", "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "corsheaders", "rest_framework", "accounts", "documents", "processing"]
 MIDDLEWARE = ["django.middleware.security.SecurityMiddleware", "corsheaders.middleware.CorsMiddleware", "django.contrib.sessions.middleware.SessionMiddleware", "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware", "django.contrib.auth.middleware.AuthenticationMiddleware", "django.contrib.messages.middleware.MessageMiddleware", "django.middleware.clickjacking.XFrameOptionsMiddleware"]
 ROOT_URLCONF = "config.urls"
