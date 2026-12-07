@@ -66,14 +66,34 @@ def logout(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def usage_summary(request):
-    from django.utils import timezone
     from django.db.models import Count
     from processing.models import ProcessingJob
+    from processing.bulk_models import BulkFile
     now = timezone.now()
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     jobs = ProcessingJob.objects.filter(document__owner=request.user, created_at__gte=start, status="completed")
-    totals = jobs.aggregate(operations=Count("id"))
-    used_words = sum(len((job.input_text or "").split()) for job in jobs.only("input_text").iterator())
+    bulk_files = BulkFile.objects.filter(batch__owner=request.user, created_at__gte=start, status="completed")
+    operations = jobs.count() + bulk_files.count()
+    words = sum(len((job.input_text or "").split()) for job in jobs.only("input_text").iterator())
+    words += sum(len((item.document.current_text or "").split()) for item in bulk_files.select_related("document").only("document__current_text").iterator() if item.document_id)
     plan = request.user.plan if request.user.plan in {"free", "pro"} else "free"
     allowance = {"free": 700, "pro": 5000}[plan]
-    return Response({"plan": plan, "period_start": start, "operations_completed": totals["operations"] or 0, "words_processed": used_words, "words_per_operation": allowance, "billing_period": "calendar_month", "note": "Usage is calculated from completed signed-in processing jobs. It is not a billing invoice."})
+    return Response({
+        "plan": plan, "period_start": start, "operations_completed": operations,
+        "single_operations": jobs.count(), "bulk_files_completed": bulk_files.count(),
+        "words_processed": words, "words_per_operation": allowance,
+        "billing_period": "calendar_month",
+        "note": "Usage counts completed signed-in operations and completed bulk files. Word totals are estimates from stored source text, not a billing invoice.",
+    })
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def plan_catalog(request):
+    return Response({
+        "plans": [
+            {"id": "free", "name": "Free", "words_per_operation": 700, "bulk_processing": False, "price": None, "currency": None},
+            {"id": "pro", "name": "Pro", "words_per_operation": 5000, "bulk_processing": True, "bulk_word_limit": 5000, "price": None, "currency": None},
+        ],
+        "billing_enabled": False,
+        "message": "Checkout will be enabled after the payment provider, merchant account and published prices are configured.",
+    })
