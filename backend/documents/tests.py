@@ -29,3 +29,23 @@ class DocumentVersionRestoreTests(TestCase):
         self.assertEqual(response.status_code, 404)
         response = self.client.post(f"/api/v1/documents/{self.document.id}/versions/1/restore")
         self.assertEqual(response.status_code, 404)
+
+class DocumentCollectionValidationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(email="library-owner@example.com", password_hash="unused")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_invalid_pagination_returns_400_not_server_error(self):
+        response = self.client.get("/api/v1/documents/?limit=not-a-number")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("detail", response.data)
+
+    def test_document_search_and_pagination_are_scoped_to_owner(self):
+        Document.objects.create(owner=self.user, title="My draft", original_text="private phrase", current_text="private phrase", character_count=14)
+        other = User.objects.create(email="library-other@example.com", password_hash="unused")
+        Document.objects.create(owner=other, title="Other draft", original_text="private phrase", current_text="private phrase", character_count=14)
+        response = self.client.get("/api/v1/documents/?q=private&limit=1&offset=0")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total"], 1)
+        self.assertEqual(len(response.data["items"]), 1)
