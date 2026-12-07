@@ -35,7 +35,8 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const ACCEPTED = new Set(["txt", "docx", "pdf", "rtf", "md", "zip"]);
 
 export default function Home() {
-  const [user, setUser] = useState<ClaraUser | null>(null);\n  const [accountUsage, setAccountUsage] = useState<AccountUsage | null>(null);
+  const [user, setUser] = useState<ClaraUser | null>(null);
+  const [accountUsage, setAccountUsage] = useState<AccountUsage | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
@@ -77,7 +78,7 @@ export default function Home() {
     let alive = true;
     async function restore() {
       if (!getAccessToken()) { if (alive) setAuthReady(true); return; }
-      try { const me = await authApi.me(); if (alive) { setUser(me); const usage = await api<AccountUsage>("/api/v1/auth/usage"); if (alive) setAccountUsage(usage); } }
+      try { const me = await authApi.me(); if (alive) { setUser(me); void api<AccountUsage>("/api/v1/auth/usage").then((usage) => { if (alive) setAccountUsage(usage); }).catch(() => { if (alive) setAccountUsage(null); }); } }
       catch { clearTokens(); }
       finally { if (alive) setAuthReady(true); }
     }
