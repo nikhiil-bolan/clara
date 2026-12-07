@@ -239,10 +239,13 @@ def download_bulk_results(request,batch_id):
             base=os.path.splitext(safe)[0]
             metadata = item.result_metadata or {}
             if metadata.get('detection') is not None or item.operation in ('detect', 'both'):
-                archive.writestr(base+'_report.json', json.dumps(metadata.get('detection') or metadata, indent=2))
+                archive.writestr(base+'_report.json', json.dumps(metadata.get('detection') or {'status': item.status, 'error_message': item.error_message, 'stage_errors': metadata.get('stage_errors', {})}, indent=2))
                 count += 1
             if item.result_text and (metadata.get('humanization') is not None or item.operation in ('humanize', 'both')):
                 archive.writestr(base+'_humanized.txt', item.result_text)
+                count += 1
+            if item.status == 'failed' and item.error_message:
+                archive.writestr(base+'_failure.txt', item.error_message)
                 count += 1
             review = (metadata.get('humanization') or {}).get('preservation_review')
             if review is not None:
