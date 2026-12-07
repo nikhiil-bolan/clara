@@ -8,7 +8,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import APIException
 from rest_framework.throttling import ScopedRateThrottle
-from .models import User, AuthSession
+from .models import User, AuthSession, Subscription
 from .serializers import RegisterSerializer, LoginSerializer, RefreshSerializer, UserSerializer
 from .security import hash_password, verify_password, create_access_token, create_refresh_token, hash_refresh_token
 
@@ -101,3 +101,18 @@ def plan_catalog(request):
         "billing_enabled": False,
         "message": "Checkout will be enabled after the payment provider, merchant account and published prices are configured.",
     })
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def subscription_summary(request):
+    subscription = request.user.subscriptions.order_by("-created_at").first()
+    if subscription is None:
+        return Response({"plan": request.user.plan, "status": "free", "provider": None, "current_period_start": None, "current_period_end": None, "cancel_at_period_end": False, "billing_portal_enabled": False})
+    return Response({
+        "plan": request.user.plan, "status": subscription.status, "provider": subscription.provider,
+        "current_period_start": subscription.current_period_start,
+        "current_period_end": subscription.current_period_end,
+        "cancel_at_period_end": subscription.cancel_at_period_end,
+        "billing_portal_enabled": False,
+    })
+
