@@ -80,6 +80,8 @@ class SubscriptionEntitlementTests(TestCase):
             user=self.user, provider="test-provider",
             provider_subscription_id="sub_test_pro_fallback", plan="pro", status="active",
         )
+        pro_subscription.created_at = timezone.now() - timedelta(days=1)
+        pro_subscription.save(update_fields=["created_at"])
         self.subscription.plan = "plus"
         self.subscription.save(update_fields=["plan"])
         sync_subscription_entitlement(self.subscription)
