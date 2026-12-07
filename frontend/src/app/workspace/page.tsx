@@ -33,6 +33,8 @@ export default function Home() {
   const [text, setText] = useState("");
   const [documents, setDocuments] = useState<ClaraDocument[]>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [documentQuery, setDocumentQuery] = useState("");
+  const [resultNotice, setResultNotice] = useState("");
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -148,6 +150,31 @@ export default function Home() {
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not open document."); }
   }
 
+  async function renameDocument(document: ClaraDocument) {
+    const nextTitle = window.prompt("Rename document", document.title)?.trim();
+    if (!nextTitle || nextTitle === document.title) return;
+    try {
+      const updated = await api<ClaraDocument>(`/api/v1/documents/${document.id}`, { method: "PATCH", body: { title: nextTitle } });
+      setDocuments((items) => items.map((item) => item.id === document.id ? { ...item, ...updated } : item));
+      if (activeDocumentId === document.id) setDocumentName(updated.title);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not rename document."); }
+  }
+
+  async function copyResult() {
+    if (!output) return;
+    try { await navigator.clipboard.writeText(output); setResultNotice("Copied to clipboard."); }
+    catch { setResultNotice("Clipboard access is unavailable in this browser."); }
+  }
+
+  function downloadResult() {
+    if (!output) return;
+    const blob = new Blob([output], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = `${(documentName || "clara-result").replace(/[^a-z0-9-_]+/gi, "-").replace(/^-|-$/g, "") || "clara-result"}.txt`;
+    anchor.click(); URL.revokeObjectURL(url);
+  }
+
   async function deleteDocument(id: string) {
     if (!window.confirm("Delete this document and its saved versions? This cannot be undone.")) return;
     try { await api(`/api/v1/documents/${id}`, { method: "DELETE" }); setDocuments((items) => items.filter((item) => item.id !== id)); if (activeDocumentId === id) { setActiveDocumentId(null); setText(""); setDocumentName("Untitled document"); } }
@@ -195,6 +222,9 @@ export default function Home() {
 
   const pending = !!job && ["queued", "processing"].includes(job.status);
   const output = job?.output_text || "";
+  const detectorReport = job?.result_metadata && typeof job.result_metadata === "object" ? job.result_metadata as Record<string, unknown> : null;
+  const probability = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%` : "—";
+  const filteredDocuments = documents.filter((doc) => doc.title.toLowerCase().includes(documentQuery.trim().toLowerCase()));
 
   return <main className="app-frame clara-workspace">
     <aside className="sidebar">
@@ -245,7 +275,7 @@ export default function Home() {
 
             <aside className="analysis-card">
               <div className="card-heading"><div><span className="micro-label">YOUR RESULT</span><h3>{lastOperation === "detect" || !lastOperation ? "Analysis & insights" : lastOperation === "rewrite" ? "Your rewritten text" : "Your humanized text"}</h3></div><span className="card-index">02 / OUTPUT</span></div>
-              {!job ? <div className="analysis-empty"><div className="empty-glyph"><Icon name="scan-search"/></div><h4>Your report starts here.</h4><p>Run detection to review writing-pattern indicators and the passages that may need a closer look.</p><div className="empty-rule"/><span>AWAITING SOURCE TEXT</span></div> : pending ? <div className="analysis-state"><div className="analysis-spinner"/><span className="micro-label">{job.status.toUpperCase()}</span><h4>{lastOperation === "detect" ? "Examining your writing." : lastOperation === "rewrite" ? "Rewriting in human language." : "Improving your writing."}</h4><p>CLARA is processing your request. This panel will update when the result is ready.</p></div> : job.status === "completed" ? <div className="analysis-complete"><span className="status-line"><i/> PROCESSING COMPLETE</span><h4>{lastOperation === "detect" ? "Assessment received" : lastOperation === "rewrite" ? "Your human-language rewrite" : "Your humanized text"}</h4>{lastOperation === "detect" ? <><p className="report-caveat">Detection signals are estimates and should not be treated as proof of who wrote the text.</p>{job.result_metadata && <pre className="metadata-output">{JSON.stringify(job.result_metadata, null, 2)}</pre>}</> : null}<div className="result-output">{output || "The job completed without a text output."}</div>{lastOperation === "detect" && <div className="humanize-next"><div><strong>Want to improve the writing?</strong><p>Review a rewritten version while keeping your original text.</p></div><button className="button button-primary" type="button" disabled={!text.trim() || busy} onClick={() => void runOperation("humanize")}>Humanize text<Icon name="arrow-right"/></button></div>}{lastOperation !== "detect" && lastOperation !== null && <div className="result-buttons"><button className="button button-secondary" type="button" onClick={() => { if (output) setText(output); }}>Use revised text</button><button className="button button-secondary" type="button" onClick={() => void runOperation("detect")}>Run detection again</button></div>}</div> : <div className="analysis-state"><span className="micro-label">PROCESSING FAILED</span><h4>We couldn&apos;t complete this request.</h4><p>{job.error_message || "Please try again."}</p><button className="button button-secondary" onClick={() => setJob(null)}>Try again</button></div>}
+              {!job ? <div className="analysis-empty"><div className="empty-glyph"><Icon name="scan-search"/></div><h4>Your report starts here.</h4><p>Run detection to review writing-pattern indicators and the passages that may need a closer look.</p><div className="empty-rule"/><span>AWAITING SOURCE TEXT</span></div> : pending ? <div className="analysis-state"><div className="analysis-spinner"/><span className="micro-label">{job.status.toUpperCase()}</span><h4>{lastOperation === "detect" ? "Examining your writing." : lastOperation === "rewrite" ? "Rewriting in human language." : "Improving your writing."}</h4><p>CLARA is processing your request. This panel will update when the result is ready.</p></div> : job.status === "completed" ? <div className="analysis-complete"><span className="status-line"><i/> PROCESSING COMPLETE</span><h4>{lastOperation === "detect" ? "Assessment received" : lastOperation === "rewrite" ? "Your human-language rewrite" : "Your humanized text"}</h4>{lastOperation === "detect" ? <><p className="report-caveat">Detection signals are estimates, not proof of authorship. Review the writing in context before drawing conclusions.</p>{detectorReport ? <div className="detector-report"><div className="detector-verdict"><span>ASSESSMENT</span><strong>{typeof detectorReport.label === "string" ? detectorReport.label.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : "Pattern assessment"}</strong><small>Confidence: {typeof detectorReport.confidence === "string" ? detectorReport.confidence : "Not provided"}</small></div><div className="probability-grid"><div><span>AI-pattern probability</span><strong>{probability(detectorReport.ai_probability)}</strong><div className="probability-track"><i style={{ width: probability(detectorReport.ai_probability) }}/></div></div><div><span>Human-pattern probability</span><strong>{probability(detectorReport.human_probability)}</strong><div className="probability-track human"><i style={{ width: probability(detectorReport.human_probability) }}/></div></div></div>{typeof detectorReport.explanation === "string" && detectorReport.explanation && <div className="detector-explanation"><strong>What this means</strong><p>{detectorReport.explanation}</p></div>}<p className="detector-version">Model version: {typeof detectorReport.model_version === "string" ? detectorReport.model_version : "Not specified"}</p></div> : <p className="report-caveat">The analysis did not return a structured report.</p>}</> : <><div className="result-output">{output || "The job completed without a text output."}</div>{output && <div className="result-buttons"><button className="button button-secondary" type="button" onClick={() => void copyResult()}><Icon name="copy"/> Copy result</button><button className="button button-secondary" type="button" onClick={downloadResult}><Icon name="download"/> Download .txt</button></div>}{resultNotice && <p className="result-feedback" role="status">{resultNotice}</p>}</>}{lastOperation === "detect" && <div className="humanize-next"><div><strong>Want to improve the writing?</strong><p>Review a rewritten version while keeping your original text.</p></div><button className="button button-primary" type="button" disabled={!text.trim() || busy} onClick={() => void runOperation("humanize")}>Humanize text<Icon name="arrow-right"/></button></div>}{lastOperation !== "detect" && lastOperation !== null && <div className="result-buttons"><button className="button button-secondary" type="button" onClick={() => { if (output) setText(output); }}>Use revised text</button><button className="button button-secondary" type="button" onClick={() => void runOperation("detect")}>Run detection again</button></div>}</div> : <div className="analysis-state"><span className="micro-label">PROCESSING FAILED</span><h4>We couldn&apos;t complete this request.</h4><p>{job.error_message || "Please try again."}</p><button className="button button-secondary" onClick={() => setJob(null)}>Try again</button></div>}
             </aside>
           </div>
           <div className="workspace-footnote"><span>CLARA DOES NOT CLAIM CERTAINTY ABOUT AUTHorship.</span><span>WORDS, REIMAGINED.</span></div>
@@ -297,7 +327,7 @@ export default function Home() {
     </section>
 
     {libraryOpen && <div className="overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setLibraryOpen(false); }}><section className="dialog library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-title"><div className="dialog-header"><div><p className="eyebrow">WORKSPACE</p><h2 id="library-title">Your documents</h2></div><button className="icon-button" onClick={() => setLibraryOpen(false)} aria-label="Close"><Icon name="x"/></button></div>
-      {loadingDocs ? <div className="dialog-empty">Loading documents…</div> : documents.length ? <div className="document-list">{documents.map((doc) => <div className="document-row" key={doc.id}><button className="document-open" onClick={() => void openDocument(doc)}><strong>{doc.title}</strong><small>{doc.character_count.toLocaleString()} characters · Updated {new Date(doc.updated_at).toLocaleString()}</small></button><button className="text-button" onClick={() => void deleteDocument(doc.id)}>Delete</button></div>)}</div> : <div className="dialog-empty"><Icon name="files"/><strong>No saved documents yet.</strong><p>When you run detection or humanization, your source text is saved here automatically.</p></div>}
+      {loadingDocs ? <div className="dialog-empty">Loading documents…</div> : documents.length ? <><label className="library-search"><Icon name="search"/><input value={documentQuery} onChange={(event) => setDocumentQuery(event.target.value)} placeholder="Search your documents" aria-label="Search documents"/></label>{filteredDocuments.length ? <div className="document-list">{filteredDocuments.map((doc) => <div className="document-row" key={doc.id}><button className="document-open" onClick={() => void openDocument(doc)}><strong>{doc.title}</strong><small>{doc.character_count.toLocaleString()} characters · Updated {new Date(doc.updated_at).toLocaleString()}</small></button><button className="text-button" onClick={() => void renameDocument(doc)}>Rename</button><button className="text-button" onClick={() => void deleteDocument(doc.id)}>Delete</button></div>)}</div> : <div className="dialog-empty">No documents match that search.</div>}</> : <div className="dialog-empty"><Icon name="files"/><strong>No saved documents yet.</strong><p>When you run detection or humanization, your source text is saved here automatically.</p></div>}
       <div className="dialog-footer"><button className="button button-secondary" onClick={() => void loadDocuments()}>Refresh</button><button className="button button-primary" onClick={() => setLibraryOpen(false)}>Close</button></div></section></div>}
   </main>;
 }
