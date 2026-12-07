@@ -18,8 +18,8 @@ class RegisterThrottle(ScopedRateThrottle): scope = "auth_register"
 class Conflict(APIException): status_code = 409; default_detail = "An account with this email already exists"
 def issue_tokens(user):
     refresh = create_refresh_token()
-    AuthSession.objects.create(user=user, refresh_token_hash=hash_refresh_token(refresh), expires_at=timezone.now()+timedelta(days=settings.REFRESH_TOKEN_DAYS))
-    return {"access_token":create_access_token(user.id),"refresh_token":refresh,"token_type":"bearer","expires_in":settings.ACCESS_TOKEN_MINUTES*60,"user":UserSerializer(user).data}
+    session = AuthSession.objects.create(user=user, refresh_token_hash=hash_refresh_token(refresh), expires_at=timezone.now()+timedelta(days=settings.REFRESH_TOKEN_DAYS))
+    return {"access_token":create_access_token(user.id, session.id),"refresh_token":refresh,"token_type":"bearer","expires_in":settings.ACCESS_TOKEN_MINUTES*60,"user":UserSerializer(user).data}
 @api_view(["POST"])
 @permission_classes([AllowAny])
 @throttle_classes([RegisterThrottle])
