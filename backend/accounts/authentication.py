@@ -12,7 +12,9 @@ class CLARAJWTAuthentication(BaseAuthentication):
         try:
             payload = decode_access_token(header[1].decode())
             user_id = uuid.UUID(payload["sub"])
-            session_id = uuid.UUID(payload["sid"])\n            session = AuthSession.objects.get(pk=session_id, user_id=user_id, revoked_at__isnull=True, expires_at__gt=timezone.now())\n            user = User.objects.get(pk=user_id, status="active")
-        except (jwt.PyJWTError, ValueError, KeyError, User.DoesNotExist):
+            session_id = uuid.UUID(payload["sid"])
+            session = AuthSession.objects.get(pk=session_id, user_id=user_id, revoked_at__isnull=True, expires_at__gt=timezone.now())
+            user = User.objects.get(pk=user_id, status="active")
+        except (jwt.PyJWTError, ValueError, KeyError, User.DoesNotExist, AuthSession.DoesNotExist):
             raise AuthenticationFailed("Invalid or expired access token")
         return (user, None)
