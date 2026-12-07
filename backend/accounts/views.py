@@ -131,6 +131,8 @@ def subscription_summary(request):
 @permission_classes([IsAuthenticated])
 @throttle_classes([BillingCheckoutThrottle])
 def create_billing_checkout(request):
+    if request.user.plan == "pro":
+        return Response({"detail": "Your account already has Pro access. Use Manage subscription to view or change your billing."}, status=409)
     interval = request.data.get("interval", "monthly")
     if interval not in {"monthly", "annual"}:
         return Response({"detail": "Choose monthly or annual billing."}, status=400)
