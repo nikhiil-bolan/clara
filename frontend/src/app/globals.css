@@ -1274,3 +1274,11 @@ button.tool-launch-card:hover{transform:translateY(-2px);border-color:#c9c2f5;bo
   .clara-workspace .welcome-card { padding:16px; }
   .clara-workspace .welcome-steps { gap:8px 13px; }
 }
+
+@media(max-width:780px) {
+  .clara-workspace .mobile-library-trigger,
+  .clara-workspace .mobile-settings-trigger,
+  .clara-workspace .mobile-signout-trigger { display:inline-flex; align-items:center; justify-content:center; }
+  .clara-workspace .topbar-actions { gap:7px; }
+}
+.clara-workspace .settings-shortcut-card kbd { font-family:inherit; font-weight:650; font-size:9px; }
