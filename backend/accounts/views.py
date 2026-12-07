@@ -107,9 +107,9 @@ def plan_catalog(request):
             {"id": "free", "name": "Free", "words_per_operation": 700, "bulk_processing": False, "price": None, "currency": None},
             {"id": "pro", "name": "Pro", "words_per_operation": 5000, "bulk_processing": True, "bulk_word_limit": 5000, "price": None, "currency": None},
         ],
-        "billing_enabled": bool(settings.PADDLE_API_KEY and (settings.PADDLE_PRICE_PRO_MONTHLY or settings.PADDLE_PRICE_PRO_ANNUAL)),
-        "monthly_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_PRICE_PRO_MONTHLY),
-        "annual_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_PRICE_PRO_ANNUAL),
+        "billing_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and (settings.PADDLE_PRICE_PRO_MONTHLY or settings.PADDLE_PRICE_PRO_ANNUAL)),
+        "monthly_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PRO_MONTHLY),
+        "annual_enabled": bool(settings.PADDLE_API_KEY and settings.PADDLE_WEBHOOK_SECRET and settings.PADDLE_PRICE_PRO_ANNUAL),
         "message": "Paddle checkout uses configured monthly and annual price IDs. Live payments require an approved Paddle merchant account and verified checkout settings.",
     })
 
