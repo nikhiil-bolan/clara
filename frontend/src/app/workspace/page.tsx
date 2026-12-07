@@ -196,7 +196,7 @@ export default function Home() {
 
   async function deleteDocument(id: string) {
     if (!window.confirm("Delete this document and its saved versions? This cannot be undone.")) return;
-    try { await api(`/api/v1/documents/${id}`, { method: "DELETE" }); setDocuments((items) => items.filter((item) => item.id !== id)); if (activeDocumentId === id) { setActiveDocumentId(null); setText(""); setDocumentName("Untitled document"); } }
+    try { await api(`/api/v1/documents/${id}`, { method: "DELETE" }); setDocuments((items) => items.filter((item) => item.id !== id));  setDocumentsTotal((total) => Math.max(0, total - 1)); if (activeDocumentId === id) { setActiveDocumentId(null); setText(""); setDocumentName("Untitled document"); } }
     catch (error) { setNotice(error instanceof Error ? error.message : "Could not delete document."); }
   }
 
@@ -244,7 +244,7 @@ export default function Home() {
   const detectorReport = job?.result_metadata && typeof job.result_metadata === "object" ? job.result_metadata as Record<string, unknown> : null;
   const probability = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%` : "—";
   const probabilityWidth = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? `${Math.max(0, Math.min(1, value)) * 100}%` : "0%";
-  const filteredDocuments = documents.filter((doc) => doc.title.toLowerCase().includes(documentQuery.trim().toLowerCase()));
+  const filteredDocuments = documents.filter((doc) => { const query = documentQuery.trim().toLowerCase(); return !query || doc.title.toLowerCase().includes(query) || (doc.current_text || "").toLowerCase().includes(query); });
 
   return <main className="app-frame clara-workspace">
     <aside className="sidebar">
