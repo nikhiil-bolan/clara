@@ -24,3 +24,34 @@ class SessionBoundTokenTests(TestCase):
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {create_access_token(self.user.id, self.session.id)}")
         response = client.get("/api/v1/auth/me")
         self.assertEqual(response.status_code, 401)
+
+from accounts.models import Subscription
+from accounts.subscriptions import sync_subscription_entitlement
+
+class SubscriptionEntitlementTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(email="billing@example.com", password_hash="unused", plan="free")
+        self.subscription = Subscription.objects.create(
+            user=self.user, provider="test-provider", provider_subscription_id="sub_test_001",
+            plan="pro", status="incomplete",
+        )
+
+    def test_only_active_or_trialing_subscription_grants_pro(self):
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "free")
+        self.subscription.status = "active"
+        self.subscription.save(update_fields=["status"])
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "pro")
+
+    def test_canceled_subscription_removes_pro_entitlement(self):
+        self.subscription.status = "active"
+        self.subscription.save(update_fields=["status"])
+        sync_subscription_entitlement(self.subscription)
+        self.subscription.status = "canceled"
+        self.subscription.save(update_fields=["status"])
+        sync_subscription_entitlement(self.subscription)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.plan, "free")
