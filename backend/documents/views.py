@@ -63,9 +63,10 @@ def restore_document_version(request, document_id, version_number):
         version = get_object_or_404(DocumentVersion, document=doc, version_number=version_number)
         if doc.title == version.title and (doc.current_text or "") == version.content:
             return Response({"detail": "This version is already the current document."}, status=409)
+        # Preserve the current working copy before replacing it with the selected snapshot.
+        snapshot(doc)
         doc.title = version.title
         doc.current_text = version.content
         doc.character_count = len(version.content)
         doc.save(update_fields=["title", "current_text", "character_count", "updated_at"])
-        snapshot(doc)
     return Response(DocumentSerializer(doc).data)
