@@ -106,7 +106,7 @@ export async function uploadFiles<T>(path: string, form: FormData): Promise<T> {
   const send = async () => {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (getAccessToken()) headers.Authorization = `Bearer ${getAccessToken()}`;
-    const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: form, cache: "no-store" });
+    const response = await fetch(getApiUrl(path), { method: "POST", headers, body: form, cache: "no-store" });
     const raw = await response.text();
     let data: unknown = null;
     try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
@@ -128,7 +128,7 @@ export async function uploadFiles<T>(path: string, form: FormData): Promise<T> {
 }
 
 export async function downloadFile(path: string, filename: string): Promise<void> {
-  const response = await fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${getAccessToken()}` }, cache: "no-store" });
+  const response = await fetch(getApiUrl(path), { headers: { Authorization: `Bearer ${getAccessToken()}` }, cache: "no-store" });
   if (!response.ok) {
     let message = `Download failed (${response.status}).`;
     try { const data = await response.json(); if (typeof data.detail === "string") message = data.detail; } catch { /* use fallback */ }
